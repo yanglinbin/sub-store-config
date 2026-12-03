@@ -309,3 +309,38 @@ test('ipv4=1 时只保留 IPv4：tun 去 v6 地址、fakeip 去 inet6_range、st
   assert.equal('inet6_range' in out.dns.servers[1], false);
   assert.equal(out.dns.servers[0].server, '223.5.5.5');
 });
+
+test('剔除 sing-box 1.14 不认的 TLS 字段（certificate_sha256 / client_certificate_sha256）', async () => {
+  const proxies = [
+    {
+      type: 'hysteria2',
+      tag: '🇬🇧英国伦敦01|流媒体|0.1x',
+      server: '203.0.113.9',
+      server_port: 60000,
+      password: 'x',
+      tls: {
+        enabled: true,
+        server_name: 'bilibili-gb.biliimg.com',
+        insecure: true,
+        certificate_sha256: ['99g32aj9R65PGN5ackMPsC9+TG43qII9uSmh4bh5KqE='],
+        client_certificate_sha256: ['abc'],
+      },
+    },
+    {
+      type: 'vless',
+      tag: '🇭🇰香港 01',
+      server: '203.0.113.10',
+      server_port: 443,
+      uuid: 'b6208e96-bad2-4d99-8f76-1dcc8f759d93',
+      tls: { enabled: true, server_name: 'a.example.com', utls: { enabled: true, fingerprint: 'chrome' } },
+    },
+  ];
+  const out = await runSingbox(proxies);
+  const hy2 = out.outbounds.find((o) => o.type === 'hysteria2');
+  assert.equal('certificate_sha256' in hy2.tls, false, '1.15 才有的字段必须剔除，否则客户端 decode config 失败');
+  assert.equal('client_certificate_sha256' in hy2.tls, false);
+  assert.equal(hy2.tls.server_name, 'bilibili-gb.biliimg.com', '其余 tls 字段要原样保留');
+  assert.equal(hy2.tls.insecure, true);
+  const vless = out.outbounds.find((o) => o.type === 'vless');
+  assert.deepEqual(vless.tls.utls, { enabled: true, fingerprint: 'chrome' }, '不相关的 tls 字段不受影响');
+});

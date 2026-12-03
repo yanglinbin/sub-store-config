@@ -97,4 +97,24 @@ config.outbounds = [
   ...config.outbounds.filter((o) => groupTags.indexOf(o.tag) === -1),
 ];
 
+// 剔除「目标版本不认的 TLS 字段」：sing-box 1.14 及以前没有 certificate_sha256 /
+// client_certificate_sha256（1.15 才加），而机场的 hysteria2 订阅常带 pinSHA256，
+// Sub-Store 会把它透传成 tls.certificate_sha256 —— 客户端导入时报
+// `decode config: outbounds[N].tls.certificate_sha256: json: unknown field`
+const UNSUPPORTED_TLS_FIELDS = ['certificate_sha256', 'client_certificate_sha256'];
+(function stripUnsupportedTls(node) {
+  if (Array.isArray(node)) {
+    for (const item of node) stripUnsupportedTls(item);
+    return;
+  }
+  if (!node || typeof node !== 'object') return;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'tls' && value && typeof value === 'object') {
+      for (const field of UNSUPPORTED_TLS_FIELDS) delete value[field];
+    } else {
+      stripUnsupportedTls(value);
+    }
+  }
+})(config);
+
 $content = JSON.stringify(config, null, 2);
