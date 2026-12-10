@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadAll } from '../build/load.mjs';
-import { renderSingbox } from '../build/render-singbox.mjs';
+import { renderSingbox, buildDnsRules } from '../build/render-singbox.mjs';
 
 const BASE = 'https://base/dist';
 const render = () => JSON.parse(renderSingbox({ ...loadAll(), baseUrl: BASE }));
@@ -123,10 +123,13 @@ test('DNS 前置：AAAA 与 HTTPS/SVCB 一律空回答（NOERROR）', () => {
   assert.deepEqual(https, { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' });
   // 必须用 predefined(NOERROR)，不能用 reject：reject 默认回 REFUSED，且 50 次/30s 后退化成 drop
   assert.ok(!JSON.stringify(rules).includes('"reject"'), 'reject 会 REFUSED/丢包，不能用');
-  // 必须排在域名模块之前，否则 fakeip 域名也会先被解析
+  // 必须在「交 fakeip 的域名分派」之前，否则代理域名会先被解析
   const idxHttps = rules.indexOf(https);
-  const idxFirstModule = rules.findIndex((r) => Array.isArray(r.rule_set));
-  assert.ok(idxHttps < idxFirstModule, 'AAAA/HTTPS 拦截要放在域名分派之前');
+  const idxFirstFakeip = rules.findIndex((r) => r.server === 'fakeip');
+  assert.ok(idxFirstFakeip > 0 && idxHttps < idxFirstFakeip, 'AAAA/HTTPS 拦截要放在 fakeip 分派之前');
+  // 但直连域名（selfhost 等）必须排在拦截之前，否则只监听 IPv6 的自有服务解析不到地址
+  const iSelfhost = rules.findIndex((r) => r.rule_set?.[0] === 'selfhost');
+  assert.ok(iSelfhost >= 0 && iSelfhost < idxHttps, '直连域名要排在 AAAA 拦截之前');
 });
 
 test('DNS 未命中域名：本地 + 境外两路并发 evaluate + race 抢先采用国内答案', () => {
@@ -147,7 +150,7 @@ test('DNS 未命中域名：本地 + 境外两路并发 evaluate + race 抢先�
   assert.deepEqual(rules[idxRace], {
     match_response: true,
     race: true,
-    rule_set: ['lancidr', 'cncidr'],
+    rule_set: ['selfhost-ip', 'lancidr', 'cncidr'],
     action: 'respond',
   });
   // race 与非 race 规则不能写在同一条上（sing-box 会拒绝启动）
@@ -176,4 +179,22 @@ test('http_clients 不能 detour 到空 direct outbound（运行时才会报错�
     false,
     'sing-box 会报 "detour to an empty direct outbound makes no sense"，应省略 detour',
   );
+});
+
+test('直连域名（selfhost）的 DNS 规则必须排在「AAAA 一律清空」之前', () => {
+  const rules = buildDnsRules(loadAll());
+  const iSelfhost = rules.findIndex((r) => r.rule_set?.[0] === 'selfhost');
+  const iAaaa = rules.findIndex(
+    (r) => r.action === 'predefined' && r.rcode === 'NOERROR' && r.query_type?.length === 1 && r.query_type[0] === 'AAAA',
+  );
+  assert.ok(iSelfhost >= 0, 'selfhost 应出现在 DNS 规则里');
+  assert.ok(iAaaa > iSelfhost, `selfhost(${iSelfhost}) 必须在 AAAA 清空(${iAaaa}) 之前`);
+});
+
+test('selfhost-ip（自有服务器 IPv6 段）是 ipcidr 模块且排在 lancidr 之前', () => {
+  const { order, modules } = loadAll();
+  assert.equal(modules['selfhost-ip']?.behavior, 'ipcidr');
+  const idx = order.findIndex(({ module }) => module === 'selfhost-ip');
+  const iLan = order.findIndex(({ module }) => module === 'lancidr');
+  assert.ok(idx >= 0 && idx < iLan, 'selfhost-ip 应排在 IP 类兜底之前');
 });

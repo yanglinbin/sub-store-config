@@ -12,13 +12,13 @@
 
 ---
 
-## 规则集（18 个模块）
+## 规则集（19 个模块）
 
 | # | 模块 | 来源 | 类型 | → 组 |
 |---|---|---|---|---|
 | 1 | `overrides` | 自建（手动覆盖清单） | domain | **proxies** |
 | 2 | `subscription` | 自建 | domain | **proxies** |
-| 3 | `selfhost` | 自建 | domain | direct |
+| 3 | `selfhost` | 自建（`yilabao.top`） | domain | direct |
 | 4 | `private` | clash-rules `private.txt` | domain | direct |
 | 5 | `f1tv` | 自建 | classical | **f1tv** |
 | 6 | `microsoft` | 自建（含 2 条 KEYWORD） | classical | direct |
@@ -31,9 +31,10 @@
 | 13 | `direct-pinned` | **构建期派生**（`direct` ∩ `proxy`） | domain | direct |
 | 14 | `proxy` | clash-rules `proxy.txt` | domain | **proxies** |
 | 15 | `direct` | clash-rules `direct.txt` | domain | direct |
-| 16 | `lancidr` | clash-rules `lancidr.txt` | ipcidr | direct |
-| 17 | `cncidr` | clash-rules `cncidr.txt` | ipcidr | direct |
-| 18 | `telegramcidr` | clash-rules `telegramcidr.txt` | ipcidr | **proxies** |
+| 16 | `selfhost-ip` | 自建（自有服务器的 IPv6 段，如 moonlight→Sunshine 的纯 IP 流量） | ipcidr | direct |
+| 17 | `lancidr` | clash-rules `lancidr.txt` | ipcidr | direct |
+| 18 | `cncidr` | clash-rules `cncidr.txt` | ipcidr | direct |
+| 19 | `telegramcidr` | clash-rules `telegramcidr.txt` | ipcidr | **proxies** |
 
 **`proxy` 为什么排在 `direct` 之前（一个真实踩过的坑）**：`direct.txt` 里有一条**裸 `cn` 通配**
 （`domain_suffix: cn`），它会吞掉 `proxy.txt` 里那些"境外地理位置、但注册在 .cn 下"的域名

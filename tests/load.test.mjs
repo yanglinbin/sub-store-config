@@ -47,8 +47,9 @@ test('非法 behavior 抛错', () => {
 
 test('loadAll 读通仓库真实配置', () => {
   const { regions, modules, order } = loadAll();
-  assert.equal(order.length, 18);
-  assert.equal(Object.keys(modules).length, 18);
+  // 数量不写死：模块数由 order.yaml 决定，这里只校验「order 里每个模块都有定义」
+  assert.ok(order.length >= 15);
+  assert.deepEqual(new Set(order.map(({ module }) => module)), new Set(Object.keys(modules)));
   assert.ok(regions.every((r) => Array.isArray(r.keywords) && r.keywords.length > 0));
 });
 

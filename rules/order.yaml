@@ -26,7 +26,8 @@
 - { module: proxy,             target: proxies }   # 14 其余海外域名（必须在 direct 之前）
 - { module: direct,            target: direct }    # 15 CN 域名（兜底）
 # ↓ 此处会自动插入 sing-box 的 {action: resolve, server: local-dns}
-- { module: lancidr,           target: direct }    # 16 内网 IP
+- { module: selfhost-ip,       target: direct }    # 16 自有服务器 IPv6 段（moonlight/Sunshine 这类纯 IP 流量）
+- { module: lancidr,           target: direct }    # 17 内网 IP
 - { module: cncidr,            target: direct }    # 17 CN IP
 - { module: telegramcidr,      target: proxies }   # 18
 # 未命中 → final（默认 proxies）

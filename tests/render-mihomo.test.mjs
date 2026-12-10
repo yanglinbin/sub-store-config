@@ -53,6 +53,7 @@ test('rules 顺序 = order.yaml 顺序，且以 MATCH,final 兜底', () => {
     'RULE-SET,direct-pinned,direct',
     'RULE-SET,proxy,proxies',
     'RULE-SET,direct,direct',
+    'RULE-SET,selfhost-ip,direct',
     'RULE-SET,lancidr,direct',
     'RULE-SET,cncidr,direct',
     'RULE-SET,telegramcidr,proxies',

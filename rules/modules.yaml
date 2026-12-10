@@ -48,6 +48,9 @@ subscription:       # 机场面板/订阅域名：上游 direct.txt 误判为直
 selfhost:           # 自有域名（yilabao.top）：Sub-Store / 自建服务一律直连
   behavior: domain
   custom: rules/custom/selfhost.yaml
+selfhost-ip:        # 自有服务器的 IPv6 段：纯 IP 流量（无域名可匹配）直连
+  behavior: ipcidr
+  custom: rules/custom/selfhost-ip.yaml
 direct-pinned:      # direct 与 proxy 的重复项：上游两张表自相矛盾，统一直连（构建期派生，不手抄）
   behavior: domain
   derive:

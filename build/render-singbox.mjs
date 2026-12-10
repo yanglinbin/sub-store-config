@@ -40,7 +40,9 @@ export function domesticIpModules({ order, modules }) {
 /**
  * DNS 分流规则（顺序即语义）：
  *   1. 内网域名 / NTP → 本地
- *   2. AAAA 一律空回答：网络没有可用 IPv6 时，拿到 AAAA 只会先赔一次
+ *   2. 直连域名（selfhost / private / apple / icloud / direct …）先真实解析，含 AAAA：
+ *      自有服务器只监听 IPv6 时（如 moonlight→Sunshine），清空 AAAA 等于让客户端连不上
+ *   3. 其余 AAAA 一律空回答：网络没有可用 IPv6 时，拿到 AAAA 只会先赔一次
  *      “network is unreachable” 的死等再回退 v4
  *   3. HTTPS/SVCB 一律空回答：CDN 在这条记录里塞 ipv4hint/ipv6hint，会把客户端
  *      直接引到境外或劣质边缘（并绕过 fakeip 的域名分流），客户端拿不到就回退 A/AAAA
@@ -51,32 +53,41 @@ export function domesticIpModules({ order, modules }) {
  *      本地答案是 CN/内网 IP 就 race 抢先用（快），否则等远端那份（准）
  */
 export function buildDnsRules({ order, modules }) {
-  const rules = [
-    { domain_suffix: LAN_SUFFIXES, action: 'route', server: LOCAL_DNS },
-    { domain_suffix: NTP_HOSTS, action: 'route', server: LOCAL_DNS },
-    { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
-    { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' },
-  ];
+  // direct 目标的域名模块必须排在「AAAA 一律空回答」之前：
+  // 自有域名（selfhost）与其它直连域名要的是**真实**地址，客户端（如 moonlight）拿不到
+  // AAAA 就永远连不上只监听 IPv6 的服务。而为代理域名清空 AAAA 是必要的（节点没有 v6 出口）。
+  const directDomainRules = [];
+  const fakeipDomainRules = [];
 
   for (const { module, target } of order) {
     if (modules[module].behavior !== 'domain') continue;
     if (target === 'direct') {
       // 先问阿里，超时就换 DNSPod：两台不能同时 evaluate——匿名 evaluate 的结果会被后一条覆盖
       // （启动日志会告警 “evaluated response is overwritten”），只能串成“主 + 兜底”链
-      rules.push(
+      directDomainRules.push(
         { rule_set: [module], action: 'evaluate', server: LOCAL_DNS, timeout: DIRECT_EVAL_TIMEOUT },
         { rule_set: [module], match_response: true, action: 'respond' },
         { rule_set: [module], action: 'route', server: LOCAL_DNS_2 },
       );
     } else {
-      rules.push({ rule_set: [module], query_type: ['A', 'AAAA'], action: 'route', server: FAKEIP_DNS });
+      fakeipDomainRules.push({ rule_set: [module], query_type: ['A', 'AAAA'], action: 'route', server: FAKEIP_DNS });
     }
   }
+
+  const rules = [
+    { domain_suffix: LAN_SUFFIXES, action: 'route', server: LOCAL_DNS },
+    { domain_suffix: NTP_HOSTS, action: 'route', server: LOCAL_DNS },
+    ...directDomainRules,
+    // 到这里还没命中直连域名的 AAAA 才清空（代理域名/未知域名：节点没有 v6 出口）
+    { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
+    { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' },
+    ...fakeipDomainRules,
+  ];
 
   rules.push({ query_type: ['A', 'AAAA'], invert: true, action: 'route', server: LOCAL_DNS });
 
   // 未命中任何域名表：两条查询并行发出（evaluate 本身不阻塞规则匹配）
-  // 本地那条给 2s 超时：它是“快”的一路，拖长了只会把后面等它的远端答案一起拖下去
+  // 本地那条给 2s 超时：它是“快”的那一路，拖长了只会把后面等它的远端答案一起拖下去
   rules.push(
     { action: 'evaluate', server: LOCAL_DNS, timeout: LOCAL_EVAL_TIMEOUT },
     { action: 'evaluate', server: REMOTE_DNS, tag: REMOTE_ANSWER },
