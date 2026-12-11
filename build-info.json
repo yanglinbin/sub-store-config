@@ -1,0 +1,46 @@
+{
+  "builtAt": "2026-12-11T20:24:54.372Z",
+  "baseUrl": "https://sub-store.yilabao.top/sbc",
+  "counts": {
+    "modules": 19,
+    "remoteModules": 0,
+    "derivedModules": 1,
+    "builtModules": 18,
+    "builtEntries": 146760,
+    "pinnedEntries": 113,
+    "files": 38
+  },
+  "inputs": {
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/private.txt": "49972ad557345dd1abe94a62892f06cbc5b4cef12bf8d7ac5beca454b5de9088",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/apple.txt": "a47d516880dcf65f51d3b40e6a71c33253e0774bdc4a7ec0a0d0a09a4dd522a2",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/icloud.txt": "415f7b2f26b3a1d20caf2b7fbb02e16d314b064e8d476c5567a252829b8036dd",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/google.txt": "21a04f287800943b3fdfdef1f843173086171d9a0b5c9c33c3f73e1ec77d4c9e",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/gfw.txt": "db6be3a4bda3023992b9d89864f826551716919026071a0a6710f83997ec97f9",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt": "f278df808a428c27532461853973a1e303bb42eb084f235c1df47e04b81069b1",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt": "536327221078c3d9dcbf8b8394494d9da33f5de51467606fb2fb26fcf85beb63",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/lancidr.txt": "a5e833af11e66049c1b1e06dbb47aa3e02df2cea7fcdebf46b59fefb6087525a",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/cncidr.txt": "029cbefb390cbca615002b85c797e7ac61cae3753448be07a1cc41a49664c045",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/telegramcidr.txt": "328fca88c675763111c7f7585ec504e5c21ab9afb7a8ce6df33b7ac01b8a3ee0"
+  },
+  "moduleEntries": {
+    "apple": 165,
+    "cncidr": 5424,
+    "direct-pinned": 113,
+    "direct": 108732,
+    "f1tv": 4,
+    "gfw": 4487,
+    "google": 112,
+    "icloud": 53,
+    "lancidr": 28,
+    "microsoft": 79,
+    "overrides": 3,
+    "private": 132,
+    "proxy-apps": 64,
+    "proxy": 27304,
+    "selfhost-ip": 1,
+    "selfhost": 1,
+    "steam": 44,
+    "subscription": 2,
+    "telegramcidr": 12
+  }
+}
