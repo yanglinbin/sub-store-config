@@ -123,9 +123,11 @@ test('DNS 前置：AAAA 与 HTTPS/SVCB 一律空回答（NOERROR）', () => {
   assert.deepEqual(https, { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' });
   // 必须用 predefined(NOERROR)，不能用 reject：reject 默认回 REFUSED，且 50 次/30s 后退化成 drop
   assert.ok(!JSON.stringify(rules).includes('"reject"'), 'reject 会 REFUSED/丢包，不能用');
-  // 必须在「交 fakeip 的域名分派」之前，否则代理域名会先被解析
+  // 必须在「交 fakeip 的域名分派」之前，否则代理域名会先被解析；
+  // 例外是 order.yaml 里排在 direct 之前的 overrides / subscription——它们要压过上游 direct.txt
   const idxHttps = rules.indexOf(https);
-  const idxFirstFakeip = rules.findIndex((r) => r.server === 'fakeip');
+  const PRIORITY = new Set(['overrides', 'subscription']);
+  const idxFirstFakeip = rules.findIndex((r) => r.server === 'fakeip' && !PRIORITY.has(r.rule_set?.[0]));
   assert.ok(idxFirstFakeip > 0 && idxHttps < idxFirstFakeip, 'AAAA/HTTPS 拦截要放在 fakeip 分派之前');
   // 但直连域名（selfhost 等）必须排在拦截之前，否则只监听 IPv6 的自有服务解析不到地址
   const iSelfhost = rules.findIndex((r) => r.rule_set?.[0] === 'selfhost');

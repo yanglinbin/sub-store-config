@@ -53,35 +53,44 @@ export function domesticIpModules({ order, modules }) {
  *      本地答案是 CN/内网 IP 就 race 抢先用（快），否则等远端那份（准）
  */
 export function buildDnsRules({ order, modules }) {
-  // direct 目标的域名模块必须排在「AAAA 一律空回答」之前：
-  // 自有域名（selfhost）与其它直连域名要的是**真实**地址，客户端（如 moonlight）拿不到
-  // AAAA 就永远连不上只监听 IPv6 的服务。而为代理域名清空 AAAA 是必要的（节点没有 v6 出口）。
-  const directDomainRules = [];
-  const fakeipDomainRules = [];
+  const domainOrder = order.filter(({ module }) => modules[module].behavior === 'domain');
+  const firstDirect = domainOrder.findIndex(({ target }) => target === 'direct');
 
-  for (const { module, target } of order) {
-    if (modules[module].behavior !== 'domain') continue;
+  // order.yaml 里排在所有 direct 模块之前的代理模块（overrides / subscription）：
+  // DNS 也必须最优先。这些域名在上游 direct.txt 里也有一份（Google Fonts / gstatic / pki.goog …），
+  // 一旦让 direct 分支先匹配，就会拿本地被污染的国内 IP 去直连——每条连接空等 5 秒才失败。
+  const priorityProxies = [];
+  const directBlocks = [];
+  const fakeipBlocks = [];
+  const fakeipRuleOf = (module) => ({
+    rule_set: [module], query_type: ['A', 'AAAA'], action: 'route', server: FAKEIP_DNS,
+  });
+
+  domainOrder.forEach(({ module, target }, idx) => {
     if (target === 'direct') {
       // 先问阿里，超时就换 DNSPod：两台不能同时 evaluate——匿名 evaluate 的结果会被后一条覆盖
       // （启动日志会告警 “evaluated response is overwritten”），只能串成“主 + 兜底”链
-      directDomainRules.push(
+      directBlocks.push(
         { rule_set: [module], action: 'evaluate', server: LOCAL_DNS, timeout: DIRECT_EVAL_TIMEOUT },
         { rule_set: [module], match_response: true, action: 'respond' },
         { rule_set: [module], action: 'route', server: LOCAL_DNS_2 },
       );
-    } else {
-      fakeipDomainRules.push({ rule_set: [module], query_type: ['A', 'AAAA'], action: 'route', server: FAKEIP_DNS });
+      return;
     }
-  }
+    if (firstDirect === -1 || idx < firstDirect) priorityProxies.push(fakeipRuleOf(module));
+    else fakeipBlocks.push(fakeipRuleOf(module));
+  });
 
   const rules = [
     { domain_suffix: LAN_SUFFIXES, action: 'route', server: LOCAL_DNS },
     { domain_suffix: NTP_HOSTS, action: 'route', server: LOCAL_DNS },
-    ...directDomainRules,
-    // 到这里还没命中直连域名的 AAAA 才清空（代理域名/未知域名：节点没有 v6 出口）
+    ...priorityProxies,
+    ...directBlocks,
+    // 到这里还没命中的 AAAA 才清空：直连域名要真实 AAAA（自有服务器可能只监听 IPv6），
+    // 代理域名/未知域名的 AAAA 没意义（节点没有 v6 出口）
     { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
     { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' },
-    ...fakeipDomainRules,
+    ...fakeipBlocks,
   ];
 
   rules.push({ query_type: ['A', 'AAAA'], invert: true, action: 'route', server: LOCAL_DNS });

@@ -8,4 +8,10 @@
 #
 # 只支持 domain / domain_suffix（本模块 behavior: domain）。想按关键词或正则匹配，
 # 把 modules.yaml 里 overrides 的 behavior 改成 classical，再按对应字段填写。
-domain_suffix: []
+domain_suffix:
+  # Google 的「大陆可直连」域名：上游 direct.txt 里有它们，但本地 DNS 返回的是被污染的国内 IP，
+  # 命中 direct → 直连 → TLS 空等 5 秒（表现为网页字体卡住、ocsp 吊销检查失败 0x80092013）
+  - gstatic.com          # fonts./www./ssl.gstatic.com
+  - googleapis.com       # fonts.googleapis.com（translate/storage 本来就走 fakeip）
+  - pki.goog             # ocsp./crl.pki.goog（Google Trust Services 证书吊销检查）
+
