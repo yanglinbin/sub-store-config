@@ -86,7 +86,7 @@
 - 合计 `builtEntries`：141,346 → 141,101（-245）。
 - 合计 Mihomo list：2,126,646 → 2,121,305 B（-5,341 B）。
 - 合计 SRS：621,515 → 619,916 B（-1,599 B）。
-- 第二阶段 223 个被删条目（含 `gfw` 中的 `copilot.microsoft.com`）中，除 `copilot.microsoft.com` 的预期覆盖修正外，其余 221 个条目在 593 个根域/子域/反例样本上路由与 A/AAAA/HTTPS/SVCB/TXT DNS 均为 0 差异。
+- 第二阶段共移除 223 个条目（185 条后缀 + 38 条精确域名，按脚本构造 593 个样本）。除 `gfw` 中 `copilot.microsoft.com` 的预期覆盖修正（2 个样本）外，其余 222 个条目在 591 个根域/子域/反例样本上路由与 A/AAAA/HTTPS/SVCB/TXT DNS 均为 0 差异。
 
 ## 未改动但需用户决定的偏好
 
