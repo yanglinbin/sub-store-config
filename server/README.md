@@ -142,6 +142,9 @@ sudo docker run -d --name sub-store --restart unless-stopped \
   CI 的日构建是 04:00 UTC（服务器 UTC+8 时＝当天 12:00），push 后可手动 `systemctl start sbc-sync-dist.service` 立刻生效。
 - `sbc-sync-dist.sh` 在 `rsync` 前读取 `build-info.json` 与 `singbox/template.json`，逐项确认该基址下的规则文件存在、非空、
   可读且位于 `singbox/rules/` 安全路径内；任何一项不通过都保留旧版静态目录，避免模板先引用 404 文件。
+- 规则集有 `update_interval: 1d` 本地缓存（`/var/lib/sing-box/cache.db`）：同步新 `dist` 后仅重启 sing-box 可能复用旧规则集，
+  应核对 `journalctl -u sing-box` 里 `updated rule-set` 是否覆盖全部模板引用；需要立即生效时，先备份并移走 `cache.db`（含 FakeIP 映射）
+  再重启，确认全部规则集重新加载且日志无 `FATAL`。本次 2026-12-21 优化同步即按此流程处理。
 - 静态站点挂了不会让客户端起不来：`.srs` 有 `cache_file` / `interval: 86400` 本地缓存；
   真出事可把 `RULES_BASE_URL` 改回 jsDelivr 的 `https://cdn.jsdelivr.net/gh/yanglinbin/sub-store-config@dist` 重跑 CI。
 - Sub-Store 里 `clash` / `singbox` 两个文件的模板与脚本 URL 也已指向自己域名，
