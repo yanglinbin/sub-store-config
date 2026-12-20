@@ -135,6 +135,50 @@ test('写出的 .list 是 text 格式（一行一条），条目形态与 behavi
   assert.deepEqual(read('c'), ['PROCESS-NAME,x.exe']);
 });
 
+test('dns_domain 从 classical 规则派生纯域名视图，不把 IP/进程条件带入 DNS', async () => {
+  const root = fixture();
+  writeFileSync(
+    join(root, 'rules/custom/c.yaml'),
+    [
+      'domain_keyword:',
+      '  - office',
+      'domain_suffix:',
+      '  - microsoft.com',
+      'ip_cidr:',
+      '  - 192.0.2.0/24',
+      'process_name:',
+      '  - client.exe',
+      '',
+    ].join('\n'),
+  );
+  const distDir = join(root, 'dist');
+  const files = await writeRuleSets({
+    rootDir: root,
+    distDir,
+    modules: { mixed: { behavior: 'classical', dnsDomain: true, custom: 'rules/custom/c.yaml' } },
+    order: [{ module: 'mixed', target: 'direct' }],
+    fetcher: fakeFetcher({}),
+  });
+  assert.deepEqual(files.sort(), [
+    'mihomo/rules/mixed.list',
+    'singbox/rules/mixed-dns.json',
+    'singbox/rules/mixed.json',
+  ]);
+  const dnsOnly = JSON.parse(readFileSync(join(distDir, 'singbox/rules/mixed-dns.json'), 'utf8'));
+  assert.deepEqual(dnsOnly, {
+    version: 3,
+    rules: [
+      { domain_suffix: ['microsoft.com'] },
+      { domain_keyword: ['office'] },
+    ],
+  });
+  assert.equal(JSON.stringify(dnsOnly).includes('ip_cidr'), false);
+  assert.equal(JSON.stringify(dnsOnly).includes('process_name'), false);
+  const mixed = JSON.parse(readFileSync(join(distDir, 'singbox/rules/mixed.json'), 'utf8'));
+  assert.ok(mixed.rules.some((r) => r.ip_cidr));
+  assert.ok(mixed.rules.some((r) => r.process_name));
+});
+
 test('重建时清掉 dist 里的孤儿产物', async () => {
   const root = fixture();
   const distDir = join(root, 'dist');

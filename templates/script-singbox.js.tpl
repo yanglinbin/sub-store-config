@@ -3,7 +3,8 @@
 // 参数：#name=<订阅名|组合订阅名>&type=sub|col&noCache=true&redirect=1&ipv4=1
 //   type     省略 = 单条订阅，col = 组合订阅
 //   redirect 1 = 给 tun 入站补 auto_redirect（仅 Linux；Windows 上该字段会让配置直接 FAIL，默认不补）
-//   ipv4     1 = 只跑 IPv4：tun 去掉 v6 地址、fakeip 去掉 inet6_range、dns.strategy 改 ipv4_only
+//   ipv4     1 = 只跑 IPv4：tun 去掉 v6 地址、fakeip 去掉 inet6_range、dns.strategy 改 ipv4_only，
+//              并把原本送往 fakeip 的 AAAA 改为明确空答
 // 注意：本文件靠顶层 await 完成工作（Sub-Store 会把脚本内联进 async 函数体），
 //      不要包成 (async () => { ... })() 悬浮 Promise，否则 $content 会在赋值前被读取。
 const REGIONS = __REGIONS_JSON__;
@@ -40,6 +41,31 @@ if (/^(1|true|yes|on)$/i.test(ipv4 || '')) {
     config.dns.strategy = 'ipv4_only';
     for (const server of config.dns.servers || []) {
       if (server.type === 'fakeip') delete server.inet6_range;
+    }
+    if (Array.isArray(config.dns.rules)) {
+      const rules = [];
+      for (const rule of config.dns.rules) {
+        if (
+          rule &&
+          rule.server === 'fakeip' &&
+          Array.isArray(rule.query_type) &&
+          rule.query_type.includes('AAAA')
+        ) {
+          const aaaaRule = {
+            ...rule,
+            query_type: ['AAAA'],
+            action: 'predefined',
+            rcode: 'NOERROR',
+          };
+          delete aaaaRule.server;
+          rules.push(aaaaRule);
+          const remaining = rule.query_type.filter((type) => type !== 'AAAA');
+          if (remaining.length > 0) rules.push({ ...rule, query_type: remaining });
+        } else {
+          rules.push(rule);
+        }
+      }
+      config.dns.rules = rules;
     }
   }
 }

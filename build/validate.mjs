@@ -53,6 +53,69 @@ function checkMihomoFormats(config) {
   return problems;
 }
 
+/** 手工交叉检查 sing-box 的 tag 引用；check 本身不会发现所有运行时缺引用。 */
+export function checkSingboxReferences(config) {
+  const problems = [];
+  const outbounds = config.outbounds ?? [];
+  const ruleSets = config.route?.rule_set ?? [];
+  const dnsServers = config.dns?.servers ?? [];
+  const httpClients = config.http_clients ?? [];
+  const outboundTags = new Set(outbounds.map((o) => o?.tag).filter(Boolean));
+  const ruleSetTags = new Set(ruleSets.map((r) => r?.tag).filter(Boolean));
+  const dnsTags = new Set(dnsServers.map((s) => s?.tag).filter(Boolean));
+  const httpClientTags = new Set(httpClients.map((c) => c?.tag).filter(Boolean));
+
+  const duplicates = (values) => [...new Set(values.filter((value, i) => values.indexOf(value) !== i))];
+  const reportDuplicates = (kind, values) => {
+    for (const tag of duplicates(values)) problems.push(`sing-box ${kind} tag 重复: "${tag}"`);
+  };
+  const refs = (value) => (Array.isArray(value) ? value : value === undefined ? [] : [value]);
+
+  reportDuplicates('outbound', outbounds.map((o) => o?.tag).filter(Boolean));
+  reportDuplicates('route.rule_set', ruleSets.map((r) => r?.tag).filter(Boolean));
+  reportDuplicates('dns.server', dnsServers.map((s) => s?.tag).filter(Boolean));
+  reportDuplicates('http_client', httpClients.map((c) => c?.tag).filter(Boolean));
+
+  const missing = (kind, tag) => problems.push(`sing-box ${kind} 引用了不存在的 tag "${tag}"`);
+  for (const outbound of outbounds) {
+    for (const member of outbound.outbounds ?? []) {
+      if (!outboundTags.has(member)) missing(`outbound "${outbound.tag}" 成员`, member);
+    }
+  }
+  if (config.route?.final && !outboundTags.has(config.route.final)) missing('route.final', config.route.final);
+  if (
+    config.route?.default_domain_resolver &&
+    !dnsTags.has(config.route.default_domain_resolver)
+  ) {
+    missing('route.default_domain_resolver', config.route.default_domain_resolver);
+  }
+  if (config.route?.default_http_client && !httpClientTags.has(config.route.default_http_client)) {
+    missing('route.default_http_client', config.route.default_http_client);
+  }
+  for (const [i, rule] of (config.route?.rules ?? []).entries()) {
+    for (const tag of refs(rule?.rule_set)) {
+      if (!ruleSetTags.has(tag)) missing(`route.rules[${i}].rule_set`, tag);
+    }
+    if (rule?.outbound && !outboundTags.has(rule.outbound)) missing(`route.rules[${i}].outbound`, rule.outbound);
+  }
+  if (config.dns?.final && !dnsTags.has(config.dns.final)) missing('dns.final', config.dns.final);
+  for (const [i, server] of dnsServers.entries()) {
+    if (server?.domain_resolver && !dnsTags.has(server.domain_resolver)) {
+      missing(`dns.servers[${i}].domain_resolver`, server.domain_resolver);
+    }
+    if (server?.detour && !outboundTags.has(server.detour)) {
+      missing(`dns.servers[${i}].detour`, server.detour);
+    }
+  }
+  for (const [i, rule] of (config.dns?.rules ?? []).entries()) {
+    for (const tag of refs(rule?.rule_set)) {
+      if (!ruleSetTags.has(tag)) missing(`dns.rules[${i}].rule_set`, tag);
+    }
+    if (rule?.server && !dnsTags.has(rule.server)) missing(`dns.rules[${i}].server`, rule.server);
+  }
+  return problems;
+}
+
 function diffSequences(mihomoConfig, singboxConfig) {
   const problems = [];
   const a = (mihomoConfig.rules || [])
@@ -160,6 +223,7 @@ export async function validateDist({ distDir = 'dist', baseUrl, skipBinaries = f
     const singboxConfig = JSON.parse(readFileSync(singboxFile, 'utf8'));
     problems.push(...diffSequences(mihomoConfig, singboxConfig));
     problems.push(...checkSingboxFormats(singboxConfig));
+    problems.push(...checkSingboxReferences(singboxConfig));
     problems.push(...checkMihomoFormats(mihomoConfig));
   }
 

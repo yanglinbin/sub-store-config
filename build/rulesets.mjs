@@ -5,6 +5,16 @@ import { parseClashText, normalizeCustom, dedupe, toHeadless, toMihomoPayload } 
 
 /** behavior → 无类型纯值的默认 clash 类型（geoip 的 text/*.txt 是裸 CIDR） */
 const DEFAULT_TYPE_OF = { domain: 'DOMAIN', ipcidr: 'IP-CIDR', classical: 'DOMAIN' };
+const DNS_DOMAIN_TYPES = new Set(['DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'DOMAIN-REGEX']);
+
+/** 从 mixed/classical 规则中提取纯域名视图，供 DNS 规则引用，避免 IP/进程条件进入 DNS 匹配。 */
+export function toDnsDomainRuleSet(entries) {
+  const domainEntries = entries.filter(({ type }) => DNS_DOMAIN_TYPES.has(type));
+  if (domainEntries.length === 0) {
+    throw new Error('dns_domain 模块没有可投影的域名字段');
+  }
+  return toHeadless(domainEntries);
+}
 
 /**
  * 合成单个模块的条目：上游 sources（按顺序）+ 自定义 custom，最后去重。
@@ -104,6 +114,14 @@ export async function writeRuleSets({
     const payload = toMihomoPayload(entries, mod.behavior);
     writeFileSync(join(listDir, `${entry.module}.list`), payload.join('\n') + '\n');
     written.push(`singbox/rules/${entry.module}.json`, `mihomo/rules/${entry.module}.list`);
+
+    if (mod.dnsDomain) {
+      writeFileSync(
+        join(jsonDir, `${entry.module}-dns.json`),
+        JSON.stringify(toDnsDomainRuleSet(entries), null, 2) + '\n',
+      );
+      written.push(`singbox/rules/${entry.module}-dns.json`);
+    }
   }
   return written;
 }
