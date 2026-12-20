@@ -36,7 +36,7 @@
 | 18 | `cncidr` | clash-rules `cncidr.txt` | ipcidr | direct |
 | 19 | `telegramcidr` | clash-rules `telegramcidr.txt` | ipcidr | **proxies** |
 
-sing-box 还会为声明 `dns_domain: true` 的 classical 模块（当前为 `microsoft`、`steam`）从同一份源派生
+sing-box 还会为声明 `dns_domain: true` 的 classical 模块（当前为 `f1tv`、`microsoft`、`steam`）从同一份源派生
 `<模块>-dns` 纯域名规则集。DNS 规则只引用这个视图，其中仅保留 `domain` / `domain_suffix` /
 `domain_keyword` 等域名字段；IP 与进程条件不会进入 DNS。route 与 mihomo 仍使用原混合规则集，
 因此不会把 Steam IP 条件扩大成域名，也不改变现有出口。
@@ -46,10 +46,20 @@ sing-box 还会为声明 `dns_domain: true` 的 classical 模块（当前为 `mi
 （`services.googleapis.cn`、`airbnb.cn`、`zoom.com.cn`、`bloomberg.cn` …共 40+ 个）。
 把 `proxy` 整体提到 `direct` 之前，这一类问题**从根上消失**，不需要维护任何域名例外清单。
 
-**`direct-pinned` 解决的是另一半问题**：两张表还有 **117 条完全重叠**的国内域名
+**`direct-pinned` 解决的是另一半问题**：两张表存在完全重叠的国内域名
 （`alibabacloud.com`、`cnpmjs.org`、`265.com` …），`proxy` 提前后它们会被推去代理。
-所以 `direct-pinned` 在**构建期**算 `direct ∩ proxy` 的精确交集，排在这两张表之前 → 重复项统一走直连。
-它是派生的，不是手抄的：上游明天新增或删掉重复项，`direct-pinned` 自动跟着变（当前条数见 `dist/build-info.json` 的 `counts.pinnedEntries`）。
+所以 `direct-pinned` 在**构建期**先用原始 `direct` 与 `proxy` 算精确交集，再排在两张表之前。
+它保留现有优先级：更早的 `gfw` / `google` 仍可先行命中，不把所有交集域名都强行直连；
+当前条数见 `dist/build-info.json` 的 `counts.pinnedEntries`。
+
+**`proxy` 构建期同出口去重**：`proxy` 中一部分条目已被更早的同出口模块（或自身更短后缀）完全覆盖。
+构建器在 `direct-pinned` 派生完成后，只删除能严格证明等价的 `DOMAIN` / `DOMAIN-SUFFIX`：
+后缀按域名标签边界匹配，不把 `badexample.com` 当作 `example.com` 子域；关键字、正则、跨出口项全部保留。
+删除后两端路由和 DNS 首个命中类别不变，Mihomo 策略组与顺序也不变。
+
+**FakeIP 与 `lancidr` 隔离**：`lancidr` 在构建期用 CIDR 差集扣除 IPv4 `198.18.0.0/15` 与 IPv6 `fc00::/18`
+（只扣除 FakeIP 子网，`fc00::/7` 其余 ULA 和普通局域网仍直连）。这避免合成的 FakeIP 被当作局域网命中；
+但未命中域名规则的 FakeIP 流量仍会落到 `final=DIRECT` 默认兜底，因此这是地址空间隔离与防回归，不等同于修复已证实泄漏。
 
 
 **`proxy-apps` 为什么只收代理/隧道客户端**：这个模块是**进程规则**（`process_name`），只看进程名、
@@ -116,7 +126,7 @@ DNS 规则由 `order.yaml` 的 `target` 派生（`build/render-singbox.mjs: buil
 | `HTTPS` / `SVCB`（未被直连模块命中的域名） | 本地空回答 `NOERROR` | CDN 会在这条记录里塞 `ipv4hint`/`ipv6hint`，把客户端直接引到境外或劣质边缘，还绕过 fakeip 的域名分流；直连域名仍按原行为先交给本地 DNS |
 | 内网域名（`.lan/.local/.direct`）、NTP 主机 | `local-dns` | 必须本地答，走代理直接不通 |
 | `target=direct` 的域名模块 | `local-dns` → 1s 未答则 `local-dns-2` | 反正要直连，拿到真实 IP 可省掉连接期的一次 `resolve`；主 DNS 挂了也不至于解析失败 |
-| `target=proxies` 的域名模块 | A → `fakeip`；普通模块的 AAAA 空答 | 域名交给出口，本地零等待；按 `order.yaml` 交错生成，后置 `direct` 不会抢先接管代理域名 |
+| `target=proxies` / `f1tv` 的域名模块 | A → `fakeip`；普通模块的 AAAA 空答 | 域名交给出口，本地零等待；按 `order.yaml` 交错生成，后置 `direct` 不会抢先接管代理域名 |
 | 其余查询类型（`TXT`/`SRV` 等） | `local-dns` | 跨洋问没有意义 |
 | 哪张域名表都没进的 A/AAAA | 本地 + 境外两路**并发** | 见下 |
 
@@ -151,6 +161,8 @@ DNS 规则由 `order.yaml` 的 `target` 派生（`build/render-singbox.mjs: buil
 - 缓存与超时显式写死：`dns.timeout: "5s"`、`optimistic: true`、`cache_capacity: 8192`，不依赖默认值。
 - DNS 域名模块按 `rules/order.yaml` 顺序逐条生成；`direct-pinned` 仍在其来源前，`selfhost`/内网等必要前置保持不变。
   `ipv4=1` 的产物不会再把 AAAA 送给没有 `inet6_range` 的 fakeip，而是把该分支改成明确的 `predefined(NOERROR)` 空答。
+- `f1tv` 的纯域名 DNS 视图不含 `MultiViewer.exe` 进程条件；双栈与 IPv4 产物都按现有代理策略让 A 走 fakeip、AAAA 空答。
+  DNS 类别由路由目标决定，不随 `f1tv` 选择器当前选中的出口变化；把选择器切到 `DIRECT` 只改变最终出口，不会改写 DNS 规则。
 
 **为什么用 `predefined` 而不是 `reject`**：`reject` 的 `method` 只有 `default`（回 REFUSED）和 `drop`（丢包）两种，
 而且默认在 **50 次/30s 之后会自动退化成 `drop`** —— 浏览器对每个域名都会问 AAAA/HTTPS，轻易就触发，

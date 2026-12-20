@@ -13,15 +13,16 @@ test('输出是合法 JSON 且顶层必备键齐全', () => {
   }
 });
 
-test('rule_set 按 order 顺序，并为 classical 直连模块追加纯域名 DNS 视图', () => {
+test('rule_set 按 order 顺序，并为 classical 模块追加纯域名 DNS 视图', () => {
   const c = render();
   const order = loadAll().order.map(({ module }) => module);
   assert.deepEqual(
     c.route.rule_set.map((r) => r.tag),
-    [...order, 'microsoft-dns', 'steam-dns'],
+    [...order, 'f1tv-dns', 'microsoft-dns', 'steam-dns'],
   );
-  assert.equal(c.route.rule_set.length, order.length + 2);
+  assert.equal(c.route.rule_set.length, order.length + 3);
   assert.equal(c.route.rule_set[0].url, `${BASE}/singbox/rules/overrides.srs`);
+  assert.equal(c.route.rule_set.at(-3).url, `${BASE}/singbox/rules/f1tv-dns.srs`);
   assert.equal(c.route.rule_set.at(-2).url, `${BASE}/singbox/rules/microsoft-dns.srs`);
   assert.equal(c.route.rule_set.at(-1).url, `${BASE}/singbox/rules/steam-dns.srs`);
   assert.equal(c.route.rule_set[0].format, 'binary');
@@ -139,6 +140,7 @@ test('DNS 域名分派跟随 route，代理模块不会越过后面的 direct �
     'subscription',
     'selfhost',
     'private',
+    'f1tv-dns',
     'microsoft-dns',
     'apple',
     'icloud',
@@ -187,7 +189,7 @@ test('DNS 域名分派跟随 route，代理模块不会越过后面的 direct �
     });
     assert.ok(c.route.rules.some((r) => r.rule_set === module && r.outbound === 'direct'));
   }
-  assert.equal(rules.some((r) => r.rule_set?.includes('f1tv')), false, 'F1 DNS 策略保持不变');
+  assert.ok(rules.some((r) => r.rule_set?.includes('f1tv-dns')), 'F1TV 应有独立 DNS 视图');
   assert.equal(rules.some((r) => r.rule_set?.includes('proxy-apps')), false, '纯进程规则不能进入 DNS');
 
   // 非 A/AAAA（TXT/SRV 等）不能被本地 DNS 回答，但也不该跨洋去问
@@ -275,6 +277,25 @@ test('DNS 未命中域名：本地 + 境外两路并发 evaluate + race 抢先�
   assert.deepEqual(rules[idxFallback], { match_response: 'remote-answer', action: 'respond' });
   assert.ok(!('race' in rules[idxFallback]), '远端那条不标 race，等本地 race 判完才生效');
   assert.deepEqual(rules[idxFallback + 1], { match_response: 'remote-answer-2', action: 'respond' });
+});
+
+test('F1TV 纯域名视图走代理 FakeIP 策略，且不受选择器当前值影响', () => {
+  const c = render();
+  const f1 = c.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
+  assert.deepEqual(f1, [
+    { rule_set: ['f1tv-dns'], query_type: ['A'], action: 'route', server: 'fakeip' },
+    { rule_set: ['f1tv-dns'], query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
+  ]);
+  const selector = c.outbounds.find((o) => o.tag === 'f1tv');
+  assert.equal(selector.type, 'selector');
+  assert.deepEqual(selector.outbounds, ['DIRECT']);
+  assert.ok(
+    c.route.rules.some(
+      (r) => r.rule_set === 'f1tv' && r.action === 'route' && r.outbound === 'f1tv',
+    ),
+    '路由仍按顺序进入 f1tv 选择器；选择器切到 DIRECT 只改变出口，不改 DNS 类别',
+  );
+  assert.equal(c.route.rules.some((r) => r.rule_set === 'f1tv-dns'), false);
 });
 
 test('模板里的 selector 都带 interrupt_exist_connections', () => {

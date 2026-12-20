@@ -266,3 +266,93 @@ test('buildRuleSet 直接调用 derive 模块时报错（必须先构建来源�
     /derive/,
   );
 });
+
+test('proxy 同出口去重在 derive 之后执行，direct-pinned 仍保留原始交集', async () => {
+  const root = fixture();
+  const distDir = join(root, 'dist');
+  await writeRuleSets({
+    rootDir: root,
+    distDir,
+    modules: {
+      gfw: { behavior: 'domain', sources: ['https://x/gfw.txt'] },
+      direct: { behavior: 'domain', sources: ['https://x/direct.txt'] },
+      proxy: {
+        behavior: 'domain',
+        dedupe: 'same-target',
+        sources: ['https://x/proxy.txt'],
+      },
+      'direct-pinned': { behavior: 'domain', derive: { intersect: ['direct', 'proxy'] } },
+    },
+    order: [
+      { module: 'gfw', target: 'proxies' },
+      { module: 'direct-pinned', target: 'direct' },
+      { module: 'proxy', target: 'proxies' },
+      { module: 'direct', target: 'direct' },
+    ],
+    fetcher: fakeFetcher({
+      'https://x/gfw.txt': 'DOMAIN-SUFFIX,shared.com\nDOMAIN-SUFFIX,only-gfw.com',
+      'https://x/direct.txt': 'DOMAIN-SUFFIX,shared.com\nDOMAIN-SUFFIX,direct-only.com',
+      'https://x/proxy.txt': [
+        'DOMAIN-SUFFIX,shared.com',
+        'DOMAIN-SUFFIX,sub.only-gfw.com',
+        'DOMAIN-SUFFIX,keep.com',
+        'DOMAIN-SUFFIX,deep.keep.com',
+        'DOMAIN-SUFFIX,badkeep.com',
+      ].join('\n'),
+    }),
+  });
+
+  const pinned = JSON.parse(readFileSync(join(distDir, 'singbox/rules/direct-pinned.json'), 'utf8'));
+  assert.deepEqual(pinned, { version: 3, rules: [{ domain_suffix: ['shared.com'] }] });
+
+  const proxyJson = JSON.parse(readFileSync(join(distDir, 'singbox/rules/proxy.json'), 'utf8'));
+  assert.deepEqual(proxyJson.rules[0].domain_suffix, ['keep.com', 'badkeep.com']);
+  assert.equal(
+    readFileSync(join(distDir, 'mihomo/rules/proxy.list'), 'utf8'),
+    '+.keep.com\n+.badkeep.com\n',
+  );
+});
+
+test('exclude_cidr 在写出前拆分 lancidr，普通局域网条目保留', async () => {
+  const root = fixture();
+  const distDir = join(root, 'dist');
+  await writeRuleSets({
+    rootDir: root,
+    distDir,
+    modules: {
+      lan: {
+        behavior: 'ipcidr',
+        excludeCidr: ['198.18.0.0/15', 'fc00::/18'],
+        sources: ['https://x/lan.txt'],
+      },
+    },
+    order: [{ module: 'lan', target: 'direct' }],
+    fetcher: fakeFetcher({
+      'https://x/lan.txt': [
+        '192.168.0.0/16',
+        '198.18.0.0/15',
+        'fc00::/7',
+        'fd12::/16',
+      ].join('\n'),
+    }),
+  });
+  assert.equal(
+    readFileSync(join(distDir, 'mihomo/rules/lan.list'), 'utf8'),
+    [
+      '192.168.0.0/16',
+      'fc00:4000::/18',
+      'fc00:8000::/17',
+      'fc01::/16',
+      'fc02::/15',
+      'fc04::/14',
+      'fc08::/13',
+      'fc10::/12',
+      'fc20::/11',
+      'fc40::/10',
+      'fc80::/9',
+      'fd00::/8',
+      'fd12::/16',
+      '',
+    ].join('\n'),
+  );
+});

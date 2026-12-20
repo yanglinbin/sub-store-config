@@ -20,7 +20,7 @@
 | `sbc-update.sh` | 从 Sub-Store 拉最新的 sing-box 配置，过六道闸（下载 / 形状 / 节点数≥5 / `auto_redirect` 必须存在 / `sing-box check` / `/etc/sing-box` 下不许有额外 `*.json`）后原子替换并重启；内容没变则不重启。同时维护**两份主配置**：`/var/lib/sbc-update/config.dual.json`（双栈）和 `config.ipv4.json`（纯 v4，副产物，任一闸不过只告警、保留旧文件）。**不能**放 `/etc/sing-box` —— 单元是 `sing-box -C /etc/sing-box`，会把目录里所有 `*.json` 合并加载，多一份就 `duplicate inbound tag` 起不来；`config.json` 装哪份由 `/etc/default/sbc-switch` 的 `MODE` 决定。订阅源优先级：环境变量 > `/etc/default/sbc-update` > 内置默认 |
 | `defaults/sbc-switch` | 装到 `/etc/default/sbc-switch`：`MODE=dual \| ipv4`，记当前生效的是哪份；已存在就不覆盖（重装不会改回默认） |
 | `sbc-switch.sh` | `sbc-switch.sh [dual\|ipv4\|status]`：把对应的主配置装成 `/etc/sing-box/config.json` 并重启，起不来自动回滚到切换前那份 |
-| `sbc-sync-dist.sh` | 把 `dist` 分支（单 commit，强推）同步到 `/data/nginx/html/sbc`，让客户端从本站拉 `.srs`；工作副本在 `/opt/sbc-dist`（可随时删掉重建）；完整性闸口：`.srs` 少于 15 个就 `die`，旧产物原样保留 |
+| `sbc-sync-dist.sh` | 把 `dist` 分支（单 commit，强推）同步到 `/data/nginx/html/sbc`，让客户端从本站拉 `.srs`；工作副本在 `/opt/sbc-dist`（可随时删掉重建）；部署前按 `singbox/template.json` 逐项校验本地规则引用（缺失、空文件、越界路径、符号链接均失败），并以 `.srs` 数量阈值兜底；失败时不触碰旧站点 |
 | `sbc-backup.sh` | 把 `/data/sub-store-data` 打包成 `/var/backups/sbc/sub-store-data-<时间戳>.tar.gz`（先校验包里含 `sub-store.json`）；备份目录 700、备份文件 600；只保留最近 30 份；恢复命令见脚本头注释 |
 | `sbc-alert.sh` | systemd `OnFailure` 告警入口（参数是失败单元名）：摘要写入 journal（`logger -t sbc-alert`，订阅 URL/token 已脱敏）；若 `/etc/default/sbc-alert` 配了 `ALERT_WEBHOOK_URL`，再 POST JSON 给 Orca webhook |
 | `install.sh` | 幂等安装：脚本 → `/usr/local/bin`（700）、单元 → `/etc/systemd/system`、`defaults/sbc-update` → `/etc/default/`（600，覆盖）、`defaults/sbc-switch` 与 `defaults/sbc-alert` → `/etc/default/`（已存在不覆盖）、`daemon-reload`、启用 3 个 timer |
@@ -137,9 +137,11 @@ sudo docker run -d --name sub-store --restart unless-stopped \
 ## 自托管规则集
 
 - 仓库变量 `RULES_BASE_URL = https://sub-store.yilabao.top/sbc` → CI 构建时 `BASE_URL` 用它，
-  客户端配置里的 17 个 `rule_set.url` / `rule-provider.url` 全部指向自己域名。
+  客户端配置里的 `rule_set.url` / `rule-provider.url` 全部指向自己域名，数量随模块自动增长。
 - 因此 `sbc-sync-dist.sh` 必须跑在**构建之后**。定时器按**服务器本地时间**：04:40 同步 dist、05:00 拉配置；
   CI 的日构建是 04:00 UTC（服务器 UTC+8 时＝当天 12:00），push 后可手动 `systemctl start sbc-sync-dist.service` 立刻生效。
+- `sbc-sync-dist.sh` 在 `rsync` 前读取 `build-info.json` 与 `singbox/template.json`，逐项确认该基址下的规则文件存在、非空、
+  可读且位于 `singbox/rules/` 安全路径内；任何一项不通过都保留旧版静态目录，避免模板先引用 404 文件。
 - 静态站点挂了不会让客户端起不来：`.srs` 有 `cache_file` / `interval: 86400` 本地缓存；
   真出事可把 `RULES_BASE_URL` 改回 jsDelivr 的 `https://cdn.jsdelivr.net/gh/yanglinbin/sub-store-config@dist` 重跑 CI。
 - Sub-Store 里 `clash` / `singbox` 两个文件的模板与脚本 URL 也已指向自己域名，

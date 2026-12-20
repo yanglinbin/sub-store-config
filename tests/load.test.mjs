@@ -54,6 +54,31 @@ test('dns_domain 只允许 classical 模块，并保留为 dnsDomain 标记', ()
   assert.throws(() => loadModules(path), /只适用于 classical/);
 });
 
+test('dedupe 与 exclude_cidr 的配置约束', () => {
+  const d = tmp();
+  const path = join(d, 'm.yaml');
+  writeFileSync(
+    path,
+    'a:\n  behavior: domain\n  dedupe: same-target\n  sources: ["https://x/a.txt"]\n',
+  );
+  assert.equal(loadModules(path).a.dedupe, 'same-target');
+
+  writeFileSync(path, 'a:\n  behavior: ipcidr\n  dedupe: same-target\n');
+  assert.throws(() => loadModules(path), /只适用于 behavior=domain/);
+
+  writeFileSync(
+    path,
+    'a:\n  behavior: ipcidr\n  exclude_cidr: ["198.18.0.0/15"]\n  sources: ["https://x/a.txt"]\n',
+  );
+  assert.deepEqual(loadModules(path).a.excludeCidr, ['198.18.0.0/15']);
+
+  writeFileSync(path, 'a:\n  behavior: ipcidr\n  exclude_cidr: ["not-a-cidr/24"]\n');
+  assert.throws(() => loadModules(path), /CIDR/);
+
+  writeFileSync(path, 'a:\n  behavior: domain\n  exclude_cidr: ["198.18.0.0/15"]\n');
+  assert.throws(() => loadModules(path), /只适用于 behavior=ipcidr/);
+});
+
 test('loadAll 读通仓库真实配置', () => {
   const { regions, modules, order } = loadAll();
   // 数量不写死：模块数由 order.yaml 决定，这里只校验「order 里每个模块都有定义」

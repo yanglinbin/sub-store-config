@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { parse } from 'yaml';
+import { parseCidr } from './cidr.mjs';
 
 const BEHAVIORS = new Set(['domain', 'ipcidr', 'classical']);
 const KINDS = new Set(['built', 'remote']);
@@ -90,6 +91,33 @@ export function loadModules(path) {
     if (def.custom !== undefined && (typeof def.custom !== 'string' || def.custom === '')) {
       throw new Error(`module "${name}" 的 custom 必须是文件路径字符串`);
     }
+    if (def.dedupe !== undefined) {
+      if (def.dedupe !== 'same-target') {
+        throw new Error(`module "${name}" 的 dedupe 只支持 same-target`);
+      }
+      if (def.behavior !== 'domain') {
+        throw new Error(`module "${name}" 的 dedupe 只适用于 behavior=domain`);
+      }
+      if (def.derive) {
+        throw new Error(`module "${name}" 是 derive 模块，不能声明 dedupe`);
+      }
+    }
+    if (def.exclude_cidr !== undefined) {
+      if (def.behavior !== 'ipcidr') {
+        throw new Error(`module "${name}" 的 exclude_cidr 只适用于 behavior=ipcidr`);
+      }
+      if (def.derive) {
+        throw new Error(`module "${name}" 是 derive 模块，不能声明 exclude_cidr`);
+      }
+      if (
+        !Array.isArray(def.exclude_cidr) ||
+        def.exclude_cidr.length === 0 ||
+        def.exclude_cidr.some((item) => typeof item !== 'string')
+      ) {
+        throw new Error(`module "${name}" 的 exclude_cidr 必须是非空字符串数组`);
+      }
+      for (const item of def.exclude_cidr) parseCidr(item);
+    }
     if (def.derive !== undefined) {
       if (def.sources || def.custom) {
         throw new Error(`module "${name}" 的 derive 不能与 sources/custom 同时使用`);
@@ -125,6 +153,8 @@ export function loadModules(path) {
       ...(def.sources ? { sources: [...def.sources] } : {}),
       ...(def.custom ? { custom: def.custom } : {}),
       ...(def.dns_domain ? { dnsDomain: true } : {}),
+      ...(def.dedupe ? { dedupe: def.dedupe } : {}),
+      ...(def.exclude_cidr ? { excludeCidr: [...def.exclude_cidr] } : {}),
     };
   }
   return modules;

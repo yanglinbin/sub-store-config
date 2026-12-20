@@ -11,6 +11,11 @@ private:
 lancidr:
   behavior: ipcidr
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/lancidr.txt"]
+  # FakeIP 是合成地址池，不该被当成普通局域网直连。用 CIDR 差集扣除，
+  # 保留 fc00::/7 中其余 ULA 段（普通 IPv6 局域网仍直连）。
+  exclude_cidr:
+    - 198.18.0.0/15
+    - fc00::/18
 apple:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/apple.txt"]
@@ -38,6 +43,9 @@ direct:
 proxy:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt"]
+  # 构建期移除已被更早同出口 DOMAIN/DOMAIN-SUFFIX 或本模块更短后缀严格覆盖的条目。
+  # 只删除可证明等价的条目，关键字/正则和跨出口项一律保留。
+  dedupe: same-target
 
 # ============ 自建（仓库内维护） ============
 overrides:          # 日常使用中「该代理却没走代理」的域名：手动清单，排在最前压过一切
@@ -66,4 +74,5 @@ steam:
   custom: rules/custom/steam.yaml
 f1tv:
   behavior: classical
+  dns_domain: true
   custom: rules/custom/f1tv.yaml
