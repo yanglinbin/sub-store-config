@@ -3,8 +3,9 @@
 #
 # 用法：sudo ./server/install.sh      （可重复执行；升级代码后重跑一次即可）
 #   脚本 → /usr/local/bin/*.sh            chmod 700（只有 root 能看改）
-#   单元 → /etc/systemd/system/*.service,*.timer
-#   启用 → sbc-update.timer / sbc-sync-dist.timer
+#   单元 → /etc/systemd/system/*.service,*.timer（含 sbc-alert@.service 模板）
+#   配置 → /etc/default/sbc-update（600，覆盖）/ sbc-switch、sbc-alert（600，仅首次）
+#   启用 → sbc-update.timer / sbc-sync-dist.timer / sbc-backup.timer
 set -u
 
 [ "$(id -u)" -eq 0 ] || { echo "[FAIL] 需要 root：sudo $0" >&2; exit 1; }
@@ -13,8 +14,8 @@ HERE=$(cd "$(dirname "$0")" && pwd) || { echo "[FAIL] 无法定位脚本目录" 
 BIN=/usr/local/bin
 UNIT_DIR=/etc/systemd/system
 
-SCRIPTS="sbc-update.sh sbc-switch.sh sbc-sync-dist.sh"
-UNITS="sbc-update.service sbc-update.timer sbc-sync-dist.service sbc-sync-dist.timer"
+SCRIPTS="sbc-update.sh sbc-switch.sh sbc-sync-dist.sh sbc-backup.sh sbc-alert.sh"
+UNITS="sbc-update.service sbc-update.timer sbc-sync-dist.service sbc-sync-dist.timer sbc-backup.service sbc-backup.timer sbc-alert@.service"
 
 die() {
     echo "[FAIL] $*" >&2
@@ -22,7 +23,7 @@ die() {
 }
 
 # 只告警不中断：缺工具时对应脚本会在运行时报 [FAIL]，这里先提醒一次
-for tool in curl git rsync sing-box systemctl; do
+for tool in curl git rsync sing-box systemctl tar jq; do
     command -v "$tool" >/dev/null 2>&1 || echo "[WARN] 找不到 $tool，相关功能会失败（dnf/yum install ...）" >&2
 done
 
@@ -35,13 +36,18 @@ done
 
 # 本地配置（订阅源等）：仓库是唯一真相，重装会覆盖
 if [ -f "$HERE/defaults/sbc-update" ]; then
-    install -o root -g root -m 644 "$HERE/defaults/sbc-update" /etc/default/sbc-update         || die "安装 /etc/default/sbc-update 失败"
+    install -o root -g root -m 600 "$HERE/defaults/sbc-update" /etc/default/sbc-update         || die "安装 /etc/default/sbc-update 失败"
     echo "[OK] /etc/default/sbc-update"
 fi
 # 已存在的切换记录不覆盖（重装不该把用户选好的 dual/ipv4 改回去）
 if [ -f "$HERE/defaults/sbc-switch" ] && [ ! -f /etc/default/sbc-switch ]; then
     install -o root -g root -m 644 "$HERE/defaults/sbc-switch" /etc/default/sbc-switch         || die "安装 /etc/default/sbc-switch 失败"
     echo "[OK] /etc/default/sbc-switch"
+fi
+# 告警配置不覆盖：已有 webhook URL 等本地设置要保留
+if [ -f "$HERE/defaults/sbc-alert" ] && [ ! -f /etc/default/sbc-alert ]; then
+    install -o root -g root -m 600 "$HERE/defaults/sbc-alert" /etc/default/sbc-alert         || die "安装 /etc/default/sbc-alert 失败"
+    echo "[OK] /etc/default/sbc-alert"
 fi
 
 for u in $UNITS; do
@@ -52,7 +58,7 @@ for u in $UNITS; do
 done
 
 systemctl daemon-reload || die "systemctl daemon-reload 失败"
-systemctl enable --now sbc-update.timer sbc-sync-dist.timer \
+systemctl enable --now sbc-update.timer sbc-sync-dist.timer sbc-backup.timer \
     || die "systemctl enable --now 失败（看 journalctl -xe）"
 
 cat <<EOF
@@ -60,6 +66,9 @@ cat <<EOF
 安装完成。定时任务：
   sbc-sync-dist.timer  每天 04:40  同步 dist → /data/nginx/html/sbc
   sbc-update.timer     每天 05:00  拉配置 → /etc/sing-box/config.json → 重启 sing-box
+  sbc-backup.timer     每天 04:20  备份 Sub-Store 数据 → /var/backups/sbc
+  定时任务失败会写入 journal（journalctl -t sbc-alert），配了 /etc/default/sbc-alert 的
+  ALERT_WEBHOOK_URL 还会推送告警。
 
 还剩三步需要人工做（脚本不碰你的 nginx 配置，避免改坏在跑的站点）：
   1. 把 $HERE/nginx/sbc-static.conf 贴进 /data/nginx/conf/ 下
@@ -77,4 +86,5 @@ cat <<EOF
 排查：
   systemctl list-timers 'sbc-*'
   journalctl -u sbc-update -u sbc-sync-dist -n 50
+  journalctl -t sbc-alert -n 20
 EOF

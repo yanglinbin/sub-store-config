@@ -15,17 +15,26 @@
 
 | 文件 | 做什么 |
 |---|---|
-| `defaults/sbc-update` | 装到 `/etc/default/sbc-update`：指定订阅源为服务器专用文件（`…/api/file/singbox-server`，带 `redirect=1`），以及 IPv4 副本源（`…/api/file/singbox-server-ipv4`，`redirect=1&ipv4=1`） |
+| `defaults/sbc-update` | 装到 `/etc/default/sbc-update`（**600 root:root**，含 token，只有 root 可读）：指定订阅源为服务器专用文件（`…/api/file/singbox-server`，带 `redirect=1`），以及 IPv4 副本源（`…/api/file/singbox-server-ipv4`，`redirect=1&ipv4=1`） |
+| `defaults/sbc-alert` | 装到 `/etc/default/sbc-alert`（600 root:root）：可选配置 `ALERT_WEBHOOK_URL`；已存在就不覆盖（重装不会改本地 webhook） |
 | `sbc-update.sh` | 从 Sub-Store 拉最新的 sing-box 配置，过六道闸（下载 / 形状 / 节点数≥5 / `auto_redirect` 必须存在 / `sing-box check` / `/etc/sing-box` 下不许有额外 `*.json`）后原子替换并重启；内容没变则不重启。同时维护**两份主配置**：`/var/lib/sbc-update/config.dual.json`（双栈）和 `config.ipv4.json`（纯 v4，副产物，任一闸不过只告警、保留旧文件）。**不能**放 `/etc/sing-box` —— 单元是 `sing-box -C /etc/sing-box`，会把目录里所有 `*.json` 合并加载，多一份就 `duplicate inbound tag` 起不来；`config.json` 装哪份由 `/etc/default/sbc-switch` 的 `MODE` 决定。订阅源优先级：环境变量 > `/etc/default/sbc-update` > 内置默认 |
 | `defaults/sbc-switch` | 装到 `/etc/default/sbc-switch`：`MODE=dual \| ipv4`，记当前生效的是哪份；已存在就不覆盖（重装不会改回默认） |
 | `sbc-switch.sh` | `sbc-switch.sh [dual\|ipv4\|status]`：把对应的主配置装成 `/etc/sing-box/config.json` 并重启，起不来自动回滚到切换前那份 |
 | `sbc-sync-dist.sh` | 把 `dist` 分支（单 commit，强推）同步到 `/data/nginx/html/sbc`，让客户端从本站拉 `.srs`；工作副本在 `/opt/sbc-dist`（可随时删掉重建）；完整性闸口：`.srs` 少于 15 个就 `die`，旧产物原样保留 |
-| `install.sh` | 幂等安装：脚本 → `/usr/local/bin`（700）、单元 → `/etc/systemd/system`、`defaults/sbc-update` → `/etc/default/`、`daemon-reload`、启用 2 个 timer |
-| `systemd/sbc-update.service` | `oneshot`，跑 `sbc-update.sh` |
+| `sbc-backup.sh` | 把 `/data/sub-store-data` 打包成 `/var/backups/sbc/sub-store-data-<时间戳>.tar.gz`（先校验包里含 `sub-store.json`）；备份目录 700、备份文件 600；只保留最近 30 份；恢复命令见脚本头注释 |
+| `sbc-alert.sh` | systemd `OnFailure` 告警入口（参数是失败单元名）：摘要写入 journal（`logger -t sbc-alert`，订阅 URL/token 已脱敏）；若 `/etc/default/sbc-alert` 配了 `ALERT_WEBHOOK_URL`，再 POST JSON 给 Orca webhook |
+| `install.sh` | 幂等安装：脚本 → `/usr/local/bin`（700）、单元 → `/etc/systemd/system`、`defaults/sbc-update` → `/etc/default/`（600，覆盖）、`defaults/sbc-switch` 与 `defaults/sbc-alert` → `/etc/default/`（已存在不覆盖）、`daemon-reload`、启用 3 个 timer |
+| `systemd/sbc-update.service` | `oneshot`，跑 `sbc-update.sh`；带 `OnFailure=sbc-alert@%n.service` |
 | `systemd/sbc-update.timer` | `OnCalendar=*-*-* 05:00:00`、`Persistent=true`、`RandomizedDelaySec=300` |
-| `systemd/sbc-sync-dist.service` | `oneshot`，跑 `sbc-sync-dist.sh` |
+| `systemd/sbc-sync-dist.service` | `oneshot`，跑 `sbc-sync-dist.sh`；带 `OnFailure=sbc-alert@%n.service` |
 | `systemd/sbc-sync-dist.timer` | 同上，`OnCalendar=*-*-* 04:40:00`（早于更新，先刷静态站点） |
+| `systemd/sbc-backup.service` | `oneshot`，跑 `sbc-backup.sh`；带 `OnFailure=sbc-alert@%n.service` |
+| `systemd/sbc-backup.timer` | `OnCalendar=*-*-* 04:20:00`、`Persistent=true`、`RandomizedDelaySec=120`（早于 04:40 同步与 05:00 更新，先留好当天更新前的数据） |
+| `systemd/sbc-alert@.service` | `oneshot` 模板单元，`%i` 是失败单元名，跑 `sbc-alert.sh %i` |
 | `nginx/sbc-static.conf` | 片段：`location /sbc/` 别名到静态目录 |
+
+> `sbc-update.service`、`sbc-sync-dist.service`、`sbc-backup.service` 都带 `OnFailure=sbc-alert@%n.service`：
+> 任一单元失败时会启动 `sbc-alert@<单元名>.service`，把告警写进 journal 并按配置推送 webhook。
 
 ## 流量分层
 
@@ -69,7 +78,7 @@ sudo /usr/local/bin/sbc-sync-dist.sh
 sudo /usr/local/bin/sbc-update.sh
 ```
 
-`install.sh` 的告警（找不到 `git`/`rsync`/`sing-box` 等）只是提示，对应脚本运行时才会真失败。
+`install.sh` 的告警（找不到 `git`/`rsync`/`sing-box`/`tar`/`jq` 等）只是提示，对应脚本运行时才会真失败。
 
 ## 日常运维
 
@@ -77,12 +86,53 @@ sudo /usr/local/bin/sbc-update.sh
 |---|---|
 | 立刻刷新静态站点 | `sudo systemctl start sbc-sync-dist.service`（或 `sudo /usr/local/bin/sbc-sync-dist.sh`） |
 | 立刻重拉配置 | `sudo systemctl start sbc-update.service`（或 `sudo /usr/local/bin/sbc-update.sh`） |
-| 看重启/同步日志 | `journalctl -u sbc-update -u sbc-sync-dist -n 100` / `journalctl -u sing-box -n 100` |
+| 手动备份 Sub-Store 数据 | `sudo systemctl start sbc-backup.service`（或 `sudo /usr/local/bin/sbc-backup.sh`） |
+| 查看备份 | `ls -la /var/backups/sbc`（目录 700、文件 600；只保留最近 30 份） |
+| 恢复 Sub-Store 数据 | 先 `sudo docker stop sub-store`；再 `sudo tar -xzf /var/backups/sbc/sub-store-data-<时间戳>.tar.gz -C /data && sudo chown -R root:root /data/sub-store-data && sudo chmod 700 /data/sub-store-data && sudo chmod 600 /data/sub-store-data/*`；最后 `sudo docker start sub-store` |
+| 查看失败告警 | `journalctl -t sbc-alert -n 20`（同一次失败也可看 `journalctl -u <失败的 unit>`） |
+| 配置告警 webhook | 编辑 `/etc/default/sbc-alert` 的 `ALERT_WEBHOOK_URL=...`（600，仅 root；不配则只写 journal） |
+| 看重启/同步日志 | `journalctl -u sbc-update -u sbc-sync-dist -u sbc-backup -n 100` / `journalctl -u sing-box -n 100` |
 | 看定时器下次触发 | `systemctl list-timers 'sbc-*'` |
 | 临时换订阅源/仓库 | `SUBSTORE_FILE_URL=… sbc-update.sh`、`REPO=… sbc-sync-dist.sh` |
 | 回滚配置 | `sudo install -o root -g sing-box -m 640 /etc/sing-box/config.json.bak.<时间戳> /etc/sing-box/config.json && sudo systemctl restart sing-box` |
 | 备份清单 | `ls -1t /etc/sing-box/config.json.bak.*`（只保留最近 3 份） |
 | 静态目录直接看 | `ls /data/nginx/html/sbc`、`curl -I https://sub-store.yilabao.top/sbc/build-info.json` |
+
+## Sub-Store 容器与日志限额
+
+Sub-Store 以独立容器跑在 `sub_store_net` 里（nginx 容器也在这个网络内，反向代理到 `sub-store`）：
+
+| 项 | 值 |
+|---|---|
+| 容器名 | `sub-store` |
+| 镜像 | 固定本地 tag `xream/sub-store:20261021`（原来是 `latest`，避免镜像悄悄漂移；升级时显式 pull/tag 新版本） |
+| 数据 | 宿主 `/data/sub-store-data` → 容器 `/opt/app/data`（`sbc-backup.sh` 备份的就是它） |
+| 网络 | `sub_store_net`（bridge） |
+| 日志 | `--log-driver json-file --log-opt max-size=10m --log-opt max-file=3`（单容器最多约 30 MB） |
+| 重启策略 | `unless-stopped` |
+
+**2026-12-20 已按此重建容器并启用日志限额**，此前无上限累积的约 1.5G 旧日志已清理。
+
+日后重建时日志限额参数必须带上；敏感环境变量从原容器 `docker inspect sub-store` 抄，不要写进仓库：
+
+```bash
+# 先查看原容器的环境变量（尤其 SUB_STORE_FRONTEND_BACKEND_PATH）再删旧容器
+sudo docker inspect sub-store --format '{{range .Config.Env}}{{println .}}{{end}}'
+
+sudo docker rm -f sub-store
+sudo docker run -d --name sub-store --restart unless-stopped \
+  --network sub_store_net \
+  --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
+  -v /data/sub-store-data:/opt/app/data \
+  -e TIME_ZONE=Asia/Shanghai \
+  -e SUB_STORE_BACKEND_SYNC_CRON='55 23 * * *' \
+  -e SUB_STORE_CORS_ALLOWED_ORIGINS='https://sub-store.yilabao.top' \
+  -e SUB_STORE_DOCKER=true \
+  -e SUB_STORE_FRONTEND_BACKEND_PATH='<同原容器，见 docker inspect>' \
+  xream/sub-store:20261021
+```
+
+镜像自带的 Entrypoint/Cmd 已包含 `SUB_STORE_FRONTEND_PATH` 与 `SUB_STORE_DATA_BASE_PATH`，无需额外覆盖。
 
 ## 自托管规则集
 
@@ -106,3 +156,4 @@ sudo /usr/local/bin/sbc-update.sh
 | 客户端 Windows 上配置 `FATAL`：`auto_redirect is only supported on Linux` | `auto_redirect` 仅 Linux 支持，写进共用模板会让桌面端失败 | 模板保持不带该字段，只在服务器链接上用 `&redirect=1` 注入（见主 README） |
 | `sbc-update` 天天 `[FAIL] 节点数只有 0 个` | 订阅失效/机场面板改路径 | 修 Sub-Store 订阅；脚本不会替换旧配置，服务仍在跑 |
 | 站点 404 `/sbc/...` | nginx 片段没贴或没 reload，或 `sbc-sync-dist` 没跑过 | `curl -I …/sbc/build-info.json`；`journalctl -u sbc-sync-dist` |
+| `sbc-update` / `sbc-sync-dist` / `sbc-backup` 定时任务失败 | systemd 触发 `OnFailure=sbc-alert@%n.service` | 看 `journalctl -t sbc-alert -n 20` 与 `journalctl -u <unit>`；配了 `ALERT_WEBHOOK_URL` 还会推送告警 |

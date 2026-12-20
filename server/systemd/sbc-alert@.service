@@ -1,0 +1,9 @@
+[Unit]
+Description=sbc 失败告警（%i）
+Documentation=https://github.com/yanglinbin/sub-store-config/blob/main/server/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sbc-alert.sh %i

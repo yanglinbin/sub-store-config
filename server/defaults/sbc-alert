@@ -1,0 +1,5 @@
+# sbc-alert.sh 的可选配置（install.sh 只在文件不存在时安装，不覆盖已有配置）
+#
+# 失败告警默认只写 journal（journalctl -t sbc-alert）。要推到 Orca 唤醒负责人，
+# 把自动化「sbc 定时任务失败告警」卡片上的 webhook URL 整行填在下面（不要加引号）：
+# ALERT_WEBHOOK_URL=https://...

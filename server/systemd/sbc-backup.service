@@ -1,0 +1,9 @@
+[Unit]
+Description=备份 Sub-Store 数据到 /var/backups/sbc
+Documentation=https://github.com/yanglinbin/sub-store-config/blob/main/server/README.md
+After=network-online.target
+OnFailure=sbc-alert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sbc-backup.sh

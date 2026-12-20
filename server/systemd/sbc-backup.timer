@@ -1,0 +1,13 @@
+[Unit]
+Description=每天 04:20 备份一次 Sub-Store 数据
+Documentation=https://github.com/yanglinbin/sub-store-config/blob/main/server/README.md
+
+[Timer]
+# 早于 04:40 的 dist 同步和 05:00 的配置更新：先留好当天更新前的数据
+OnCalendar=*-*-* 04:20:00
+Persistent=true
+RandomizedDelaySec=120
+Unit=sbc-backup.service
+
+[Install]
+WantedBy=timers.target
