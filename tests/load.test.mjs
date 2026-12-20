@@ -54,6 +54,31 @@ test('dns_domain 只允许 classical 模块，并保留为 dnsDomain 标记', ()
   assert.throws(() => loadModules(path), /只适用于 classical/);
 });
 
+test('dedupe 与 exclude_cidr 的配置约束', () => {
+  const d = tmp();
+  const path = join(d, 'm.yaml');
+  writeFileSync(
+    path,
+    'a:\n  behavior: domain\n  dedupe: same-target\n  sources: ["https://x/a.txt"]\n',
+  );
+  assert.equal(loadModules(path).a.dedupe, 'same-target');
+
+  writeFileSync(path, 'a:\n  behavior: ipcidr\n  dedupe: same-target\n');
+  assert.throws(() => loadModules(path), /只适用于 behavior=domain/);
+
+  writeFileSync(
+    path,
+    'a:\n  behavior: ipcidr\n  exclude_cidr: ["198.18.0.0/15"]\n  sources: ["https://x/a.txt"]\n',
+  );
+  assert.deepEqual(loadModules(path).a.excludeCidr, ['198.18.0.0/15']);
+
+  writeFileSync(path, 'a:\n  behavior: ipcidr\n  exclude_cidr: ["not-a-cidr/24"]\n');
+  assert.throws(() => loadModules(path), /CIDR/);
+
+  writeFileSync(path, 'a:\n  behavior: domain\n  exclude_cidr: ["198.18.0.0/15"]\n');
+  assert.throws(() => loadModules(path), /只适用于 behavior=ipcidr/);
+});
+
 test('loadAll 读通仓库真实配置', () => {
   const { regions, modules, order } = loadAll();
   // 数量不写死：模块数由 order.yaml 决定，这里只校验「order 里每个模块都有定义」
@@ -84,6 +109,15 @@ test('overrides 排在第一条，压过所有上游规则集', () => {
   const { order } = loadAll();
   assert.equal(order[0].module, 'overrides');
   assert.equal(order[0].target, 'proxies');
+});
+
+test('同出口去重只覆盖明确列出的 domain 模块，direct-pinned 保持原始交集', () => {
+  const { modules } = loadAll();
+  for (const name of ['proxy', 'apple', 'icloud', 'gfw', 'direct']) {
+    assert.equal(modules[name].dedupe, 'same-target', name);
+  }
+  assert.equal(modules['direct-pinned'].dedupe, undefined);
+  assert.equal(modules['direct-pinned'].derive.intersect.includes('direct'), true);
 });
 
 test('derive 校验：intersect 两个模块名、不得引用自己/remote/另一个 derive', () => {

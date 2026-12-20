@@ -418,6 +418,20 @@ test('真实模板经 ipv4=1 后没有 AAAA 再送往无 inet6_range 的 fakeip'
     server: 'local-dns',
     timeout: '1s',
   });
+  for (const [profile, config] of [
+    ['dual', dual],
+    ['ipv4', ipv4],
+  ]) {
+    const f1 = config.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
+    assert.deepEqual(
+      f1,
+      [
+        { rule_set: ['f1tv-dns'], query_type: ['A'], action: 'route', server: 'fakeip' },
+        { rule_set: ['f1tv-dns'], query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
+      ],
+      `${profile} 的 F1TV DNS 应保持 A→fakeip、AAAA 空答`,
+    );
+  }
 });
 
 test('剔除 sing-box 1.14 不认的 TLS 字段（certificate_sha256 / client_certificate_sha256）', async () => {

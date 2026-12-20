@@ -14,4 +14,7 @@ domain_suffix:
   - gstatic.com          # fonts./www./ssl.gstatic.com
   - googleapis.com       # fonts.googleapis.com（translate/storage 本来就走 fakeip）
   - pki.goog             # ocsp./crl.pki.goog（Google Trust Services 证书吊销检查）
+  # Microsoft 宽泛规则（microsoft 模块，直接放行）排在 gfw 之前，会抢先吞掉本应代理的
+  # Copilot 域名；gfw 明确要求代理，这里用精确后缀改判代理并走 FakeIP DNS。
+  - copilot.microsoft.com
 

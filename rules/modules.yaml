@@ -11,18 +11,27 @@ private:
 lancidr:
   behavior: ipcidr
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/lancidr.txt"]
+  # FakeIP 是合成地址池，不该被当成普通局域网直连。用 CIDR 差集扣除，
+  # 保留 fc00::/7 中其余 ULA 段（普通 IPv6 局域网仍直连）。
+  exclude_cidr:
+    - 198.18.0.0/15
+    - fc00::/18
 apple:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/apple.txt"]
+  # 只移除被更早同出口直连模块或自身更短后缀严格覆盖的域名/后缀。
+  dedupe: same-target
 icloud:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/icloud.txt"]
+  dedupe: same-target
 google:             # 上游「Google 在中国大陆可直连的域名」清单（112 条）→ 一律走代理
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/google.txt"]
 gfw:                # 含 google.cn / google.com / youtube.com 等 251 条 Google 相关
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/gfw.txt"]
+  dedupe: same-target
 proxy-apps:                 # 代理/隧道客户端 → 直连（防回环）
   behavior: classical
   custom: rules/custom/proxy-apps.yaml
@@ -35,9 +44,14 @@ telegramcidr:
 direct:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt"]
+  # 不改变 direct-pinned 的原始交集语义：derive 完成后才去除被更早直连模块覆盖的条目。
+  dedupe: same-target
 proxy:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt"]
+  # 构建期移除已被更早同出口 DOMAIN/DOMAIN-SUFFIX 或本模块更短后缀严格覆盖的条目。
+  # 只删除可证明等价的条目，关键字/正则和跨出口项一律保留。
+  dedupe: same-target
 
 # ============ 自建（仓库内维护） ============
 overrides:          # 日常使用中「该代理却没走代理」的域名：手动清单，排在最前压过一切
@@ -66,4 +80,5 @@ steam:
   custom: rules/custom/steam.yaml
 f1tv:
   behavior: classical
+  dns_domain: true
   custom: rules/custom/f1tv.yaml

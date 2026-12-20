@@ -7,8 +7,8 @@
 #   2) **proxy 排在 direct 之前**：direct.txt 有一条裸 `cn` 通配，若 direct 在前，
 #      proxy 里那些「境外地理但注册在 .cn」的域名（services.googleapis.cn、airbnb.cn…）会被吞成直连。
 #      靠顺序而不是域名例外清单（以前的 foreign-cn）根治这一类。
-#   3) **重复项统一走直连**：direct 与 proxy 有重叠（上游自相矛盾），direct-pinned 在构建期
-#      算交集并排在 proxy 之前，行为不随上游变动而漂移。日常发现重复项里某个实际打不开时，
+#   3) **direct-pinned 保留现有优先级**：构建期先用原始 direct ∩ proxy 派生，再排在这两张表之前；
+#      gfw/google 如果更早命中仍按代理走。日常发现重复项里某个实际打不开时，
 #      把它加进 rules/custom/overrides.yaml（排在最前，压过一切）。
 - { module: overrides,        target: proxies }   # 1 手动覆盖（发现该代理却没代理的域名）
 - { module: subscription,      target: proxies }   # 2 机场面板/订阅域名（上游误判为直连，必须最先）

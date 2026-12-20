@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { parseClashText, normalizeCustom, dedupe, toHeadless, toMihomoPayload } from './parse.mjs';
+import { excludeIpCidrEntries } from './cidr.mjs';
+import { dedupeDomainEntries } from './domain-dedupe.mjs';
 
 /** behavior → 无类型纯值的默认 clash 类型（geoip 的 text/*.txt 是裸 CIDR） */
 const DEFAULT_TYPE_OF = { domain: 'DOMAIN', ipcidr: 'IP-CIDR', classical: 'DOMAIN' };
@@ -44,7 +46,9 @@ export async function buildRuleSet(name, mod, { rootDir = process.cwd(), fetcher
     const obj = parse(readFileSync(at(mod.custom), 'utf8'));
     addAll(normalizeCustom(obj, mod.behavior));
   }
-  return { name, behavior: mod.behavior, entries: dedupe(collected) };
+  let entries = dedupe(collected);
+  if (mod.excludeCidr) entries = excludeIpCidrEntries(entries, mod.excludeCidr);
+  return { name, behavior: mod.behavior, entries: dedupe(entries) };
 }
 
 /**
@@ -97,7 +101,23 @@ export async function writeRuleSets({
     built.set(name, { name, behavior: mod.behavior, entries: a.entries.filter((e) => inRight.has(keyOf(e))) });
   }
 
-  // 第三趟：按 order 写盘
+  // 第三趟：同出口去重。dedupe 必须晚于 derive，确保 direct-pinned 仍从原始
+  // direct/proxy 计算交集；去重只移除可证明会被前面同出口 DOMAIN/SUFFIX 覆盖的条目。
+  const earlierByTarget = new Map();
+  for (const { module, target } of order) {
+    const ruleSet = built.get(module);
+    if (!ruleSet) continue;
+    if (modules[module].dedupe === 'same-target') {
+      const earlier = earlierByTarget.get(target) ?? [];
+      const { entries } = dedupeDomainEntries(ruleSet.entries, earlier);
+      built.set(module, { ...ruleSet, entries });
+    }
+    const current = built.get(module).entries;
+    const previous = earlierByTarget.get(target) ?? [];
+    earlierByTarget.set(target, previous.concat(current));
+  }
+
+  // 第四趟：按 order 写盘
   for (const entry of order) {
     if (alreadyWritten(entry.module, written)) continue;
     const mod = modules[entry.module];
