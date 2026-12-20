@@ -19,15 +19,19 @@ lancidr:
 apple:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/apple.txt"]
+  # 只移除被更早同出口直连模块或自身更短后缀严格覆盖的域名/后缀。
+  dedupe: same-target
 icloud:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/icloud.txt"]
+  dedupe: same-target
 google:             # 上游「Google 在中国大陆可直连的域名」清单（112 条）→ 一律走代理
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/google.txt"]
 gfw:                # 含 google.cn / google.com / youtube.com 等 251 条 Google 相关
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/gfw.txt"]
+  dedupe: same-target
 proxy-apps:                 # 代理/隧道客户端 → 直连（防回环）
   behavior: classical
   custom: rules/custom/proxy-apps.yaml
@@ -40,6 +44,8 @@ telegramcidr:
 direct:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt"]
+  # 不改变 direct-pinned 的原始交集语义：derive 完成后才去除被更早直连模块覆盖的条目。
+  dedupe: same-target
 proxy:
   behavior: domain
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt"]

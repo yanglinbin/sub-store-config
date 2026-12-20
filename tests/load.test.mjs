@@ -111,6 +111,15 @@ test('overrides 排在第一条，压过所有上游规则集', () => {
   assert.equal(order[0].target, 'proxies');
 });
 
+test('同出口去重只覆盖明确列出的 domain 模块，direct-pinned 保持原始交集', () => {
+  const { modules } = loadAll();
+  for (const name of ['proxy', 'apple', 'icloud', 'gfw', 'direct']) {
+    assert.equal(modules[name].dedupe, 'same-target', name);
+  }
+  assert.equal(modules['direct-pinned'].dedupe, undefined);
+  assert.equal(modules['direct-pinned'].derive.intersect.includes('direct'), true);
+});
+
 test('derive 校验：intersect 两个模块名、不得引用自己/remote/另一个 derive', () => {
   const d = tmp();
   const base = 'a:\n  behavior: domain\n  sources: ["https://x/a.txt"]\n';

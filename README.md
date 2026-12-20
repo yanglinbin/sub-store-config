@@ -24,7 +24,7 @@
 | 6 | `microsoft` | 自建（含 2 条 KEYWORD） | classical | direct |
 | 7 | `apple` | clash-rules `apple.txt` | domain | direct |
 | 8 | `icloud` | clash-rules `icloud.txt` | domain | direct |
-| 9 | `steam` | 自建（4 域名 + 40 CIDR） | classical | direct |
+| 9 | `steam` | 自建（4 域名 + 17 CIDR，原 40 条精确并集） | classical | direct |
 | 10 | `proxy-apps` | `rules/custom/proxy-apps.yaml`（代理/隧道客户端，防回环） | classical | direct |
 | 11 | `google` | clash-rules **`google.txt`**（112 条，大陆可连的 Google 域名） | domain | **proxies** |
 | 12 | `gfw` | clash-rules `gfw.txt` | domain | **proxies** |
@@ -52,9 +52,10 @@ sing-box 还会为声明 `dns_domain: true` 的 classical 模块（当前为 `f1
 它保留现有优先级：更早的 `gfw` / `google` 仍可先行命中，不把所有交集域名都强行直连；
 当前条数见 `dist/build-info.json` 的 `counts.pinnedEntries`。
 
-**`proxy` 构建期同出口去重**：`proxy` 中一部分条目已被更早的同出口模块（或自身更短后缀）完全覆盖。
-构建器在 `direct-pinned` 派生完成后，只删除能严格证明等价的 `DOMAIN` / `DOMAIN-SUFFIX`：
-后缀按域名标签边界匹配，不把 `badexample.com` 当作 `example.com` 子域；关键字、正则、跨出口项全部保留。
+**构建期同出口去重**：`proxy`、`apple`、`icloud`、`gfw`、`direct` 中一部分条目已被更早的同出口模块
+（或自身更短后缀）完全覆盖。构建器在 `direct-pinned` 派生完成后，只删除能严格证明等价的
+`DOMAIN` / `DOMAIN-SUFFIX`：后缀按域名标签边界匹配，不把 `badexample.com` 当作 `example.com` 子域；
+关键字、正则、跨出口项全部保留。`direct-pinned` 仍由去重前的原始 `direct ∩ proxy` 派生，本身不参与去重。
 删除后两端路由和 DNS 首个命中类别不变，Mihomo 策略组与顺序也不变。
 
 **FakeIP 与 `lancidr` 隔离**：`lancidr` 在构建期用 CIDR 差集扣除 IPv4 `198.18.0.0/15` 与 IPv6 `fc00::/18`
@@ -77,6 +78,11 @@ sing-box 还会为声明 `dns_domain: true` 的 classical 模块（当前为 `f1
 
 **日常发现"该代理却没代理"怎么办**：加进 `rules/custom/overrides.yaml`（`domain_suffix` 列表），重新构建/同步即可。
 它排在**第一条**，压过所有上游规则集——专门用来人工兜底，不用改上游、不用调顺序。
+
+目前人工覆盖里的 `copilot.microsoft.com` 用于修正一个明确冲突：`gfw` 要求它走代理，但 `microsoft`
+模块的宽泛直连规则排在 `gfw` 之前，会抢先命中并本地解析；这里用精确后缀改判代理并走 FakeIP DNS，
+不改变 Microsoft 主范围。代表性域名/IP 的前后对照与反例见
+`docs/ruleset-regression-matrix.md`。
 
 
 未命中 → `final` 组。**两端都有兜底**：mihomo 末尾追加 `MATCH,final`，sing-box 用 `route.final: "final"`。
