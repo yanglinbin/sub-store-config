@@ -47,9 +47,13 @@ export function loadModules(path) {
   const modules = {};
   for (const [name, def] of Object.entries(raw)) {
     if (!def || typeof def !== 'object') throw new Error(`module "${name}" 定义非法`);
+    if (def.dns_domain !== undefined && typeof def.dns_domain !== 'boolean') {
+      throw new Error(`module "${name}" 的 dns_domain 必须是布尔值`);
+    }
     const kind = def.kind ?? 'built';
     if (!KINDS.has(kind)) throw new Error(`module "${name}" 的 kind 非法: ${def.kind}（只允许 built/remote）`);
     if (kind === 'remote') {
+      if (def.dns_domain) throw new Error(`module "${name}" 是 remote，不能声明 dns_domain`);
       if (!UPSTREAMS.has(def.upstream)) {
         throw new Error(`module "${name}" 的 upstream 非法: ${def.upstream}（目前只允许 geoip）`);
       }
@@ -64,11 +68,15 @@ export function loadModules(path) {
         upstream: def.upstream,
         behavior: def.behavior,
         category: def.category,
+        ...(def.dns_domain ? { dnsDomain: true } : {}),
       };
       continue;
     }
     if (!BEHAVIORS.has(def.behavior)) {
       throw new Error(`module "${name}" 的 behavior 非法: ${def.behavior}（只允许 domain/ipcidr/classical）`);
+    }
+    if (def.dns_domain && def.behavior !== 'classical') {
+      throw new Error(`module "${name}" 的 dns_domain 只适用于 classical（需要从混合规则派生纯域名视图）`);
     }
     if (def.sources !== undefined) {
       if (
@@ -116,6 +124,7 @@ export function loadModules(path) {
       behavior: def.behavior,
       ...(def.sources ? { sources: [...def.sources] } : {}),
       ...(def.custom ? { custom: def.custom } : {}),
+      ...(def.dns_domain ? { dnsDomain: true } : {}),
     };
   }
   return modules;

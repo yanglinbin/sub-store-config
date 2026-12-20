@@ -36,6 +36,11 @@
 | 18 | `cncidr` | clash-rules `cncidr.txt` | ipcidr | direct |
 | 19 | `telegramcidr` | clash-rules `telegramcidr.txt` | ipcidr | **proxies** |
 
+sing-box 还会为声明 `dns_domain: true` 的 classical 模块（当前为 `microsoft`、`steam`）从同一份源派生
+`<模块>-dns` 纯域名规则集。DNS 规则只引用这个视图，其中仅保留 `domain` / `domain_suffix` /
+`domain_keyword` 等域名字段；IP 与进程条件不会进入 DNS。route 与 mihomo 仍使用原混合规则集，
+因此不会把 Steam IP 条件扩大成域名，也不改变现有出口。
+
 **`proxy` 为什么排在 `direct` 之前（一个真实踩过的坑）**：`direct.txt` 里有一条**裸 `cn` 通配**
 （`domain_suffix: cn`），它会吞掉 `proxy.txt` 里那些"境外地理位置、但注册在 .cn 下"的域名
 （`services.googleapis.cn`、`airbnb.cn`、`zoom.com.cn`、`bloomberg.cn` …共 40+ 个）。
@@ -44,7 +49,7 @@
 **`direct-pinned` 解决的是另一半问题**：两张表还有 **117 条完全重叠**的国内域名
 （`alibabacloud.com`、`cnpmjs.org`、`265.com` …），`proxy` 提前后它们会被推去代理。
 所以 `direct-pinned` 在**构建期**算 `direct ∩ proxy` 的精确交集，排在这两张表之前 → 重复项统一走直连。
-它是派生的，不是手抄的：上游明天新增或删掉重复项，`direct-pinned` 自动跟着变（当前 117 条，见 `dist/build-info.json` 的 `counts.pinnedEntries`）。
+它是派生的，不是手抄的：上游明天新增或删掉重复项，`direct-pinned` 自动跟着变（当前条数见 `dist/build-info.json` 的 `counts.pinnedEntries`）。
 
 
 **`proxy-apps` 为什么只收代理/隧道客户端**：这个模块是**进程规则**（`process_name`），只看进程名、
@@ -80,10 +85,15 @@ sing-box 侧的前置/插入动作（不随 `order.yaml` 变化）：
 ```json
 {"action":"sniff"},                        // 识别域名/协议
 {"action":"hijack-dns","protocol":"dns"},  // 53 端口的 DNS 拉进 sing-box
+{"domain_suffix":[...],"network":"udp","port":123,"action":"route","outbound":"direct"},
+                                           // NTP 白名单，仅名单域名的 UDP 123 流量
 ...域名类规则...                             // 第 9/10/11/12/13 条之后自动插入 ↓
 {"action":"resolve","server":"local-dns"}, // 只对没命中域名规则的连接生效
 ...lancidr / cncidr / telegramcidr...
 ```
+
+NTP 规则与 DNS 白名单共用同一个 `NTP_HOSTS`，但 domain 条件依赖连接已有域名元数据；TUN 中只有目标 IP、
+没有可嗅探域名的裸 IP 校时流量不会命中这条规则，这是该匹配方案的明确边界。
 
 ## DNS 分流（sing-box 1.14 的 `evaluate` / `race`）
 
@@ -102,11 +112,11 @@ DNS 规则由 `order.yaml` 的 `target` 派生（`build/render-singbox.mjs: buil
 
 | 查询 | 走哪 | 为什么 |
 |---|---|---|
-| `AAAA`（任何域名） | 本地空回答 `NOERROR` | 网络没有可用 IPv6 时，拿到 AAAA 只会先赔一次 `network is unreachable` 的死等（手机日志实测 4ms~5s）再回退 v4 |
-| `HTTPS` / `SVCB`（任何域名） | 本地空回答 `NOERROR` | CDN 会在这条记录里塞 `ipv4hint`/`ipv6hint`，把客户端直接引到境外或劣质边缘，还绕过 fakeip 的域名分流（实测 `mmbiz.qpic.cn` 被引到腾讯新加坡，CN 直连 TLS 失败） |
+| `AAAA`（普通代理模块、未知域名） | 本地空回答 `NOERROR` | 网络没有可用 IPv6 时，拿到 AAAA 只会先赔一次 `network is unreachable` 的死等（手机日志实测 4ms~5s）再回退 v4；直连域名保留真实 AAAA，排在首个 direct 前的代理例外仍保留双栈 fakeip |
+| `HTTPS` / `SVCB`（未被直连模块命中的域名） | 本地空回答 `NOERROR` | CDN 会在这条记录里塞 `ipv4hint`/`ipv6hint`，把客户端直接引到境外或劣质边缘，还绕过 fakeip 的域名分流；直连域名仍按原行为先交给本地 DNS |
 | 内网域名（`.lan/.local/.direct`）、NTP 主机 | `local-dns` | 必须本地答，走代理直接不通 |
 | `target=direct` 的域名模块 | `local-dns` → 1s 未答则 `local-dns-2` | 反正要直连，拿到真实 IP 可省掉连接期的一次 `resolve`；主 DNS 挂了也不至于解析失败 |
-| `target=proxies` 的域名模块的 A/AAAA | `fakeip` | 域名直接交给出口，本地零 DNS 等待、零污染 |
+| `target=proxies` 的域名模块 | A → `fakeip`；普通模块的 AAAA 空答 | 域名交给出口，本地零等待；按 `order.yaml` 交错生成，后置 `direct` 不会抢先接管代理域名 |
 | 其余查询类型（`TXT`/`SRV` 等） | `local-dns` | 跨洋问没有意义 |
 | 哪张域名表都没进的 A/AAAA | 本地 + 境外两路**并发** | 见下 |
 
@@ -139,6 +149,8 @@ DNS 规则由 `order.yaml` 的 `target` 派生（`build/render-singbox.mjs: buil
 - `race` 与 `speculative` 互斥，且必须配 `match_response`（否则 sing-box 拒绝启动），所以这里不用 `speculative`。
 - 三条 `evaluate` 必须排在 `race` 规则之前：`evaluate` 只有在"后面还有 pending 的 race 规则"时才会立即发出，顺序换了就退化成串行。
 - 缓存与超时显式写死：`dns.timeout: "5s"`、`optimistic: true`、`cache_capacity: 8192`，不依赖默认值。
+- DNS 域名模块按 `rules/order.yaml` 顺序逐条生成；`direct-pinned` 仍在其来源前，`selfhost`/内网等必要前置保持不变。
+  `ipv4=1` 的产物不会再把 AAAA 送给没有 `inet6_range` 的 fakeip，而是把该分支改成明确的 `predefined(NOERROR)` 空答。
 
 **为什么用 `predefined` 而不是 `reject`**：`reject` 的 `method` 只有 `default`（回 REFUSED）和 `drop`（丢包）两种，
 而且默认在 **50 次/30s 之后会自动退化成 `drop`** —— 浏览器对每个域名都会问 AAAA/HTTPS，轻易就触发，

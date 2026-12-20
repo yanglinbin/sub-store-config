@@ -30,4 +30,4 @@
 - { module: lancidr,           target: direct }    # 17 内网 IP
 - { module: cncidr,            target: direct }    # 17 CN IP
 - { module: telegramcidr,      target: proxies }   # 18
-# 未命中 → final（默认 proxies）
+# 未命中 → final（默认 DIRECT）

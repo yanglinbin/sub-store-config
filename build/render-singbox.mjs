@@ -37,61 +37,70 @@ export function domesticIpModules({ order, modules }) {
     .map(({ module }) => module);
 }
 
+const dnsRuleSetTag = (module, mod) => (mod.dnsDomain ? `${module}-dns` : module);
+
+function directDnsRules(ruleSet) {
+  // 先问阿里，超时就换 DNSPod：两台不能同时 evaluate——匿名 evaluate 的结果会被后一条覆盖
+  // （启动日志会告警 “evaluated response is overwritten”），只能串成“主 + 兜底”链
+  return [
+    { rule_set: [ruleSet], action: 'evaluate', server: LOCAL_DNS, timeout: DIRECT_EVAL_TIMEOUT },
+    { rule_set: [ruleSet], match_response: true, action: 'respond' },
+    { rule_set: [ruleSet], action: 'route', server: LOCAL_DNS_2 },
+  ];
+}
+
 /**
  * DNS 分流规则（顺序即语义）：
  *   1. 内网域名 / NTP → 本地
- *   2. 直连域名（selfhost / private / apple / icloud / direct …）先真实解析，含 AAAA：
- *      自有服务器只监听 IPv6 时（如 moonlight→Sunshine），清空 AAAA 等于让客户端连不上
- *   3. 其余 AAAA 一律空回答：网络没有可用 IPv6 时，拿到 AAAA 只会先赔一次
- *      “network is unreachable” 的死等再回退 v4
- *   3. HTTPS/SVCB 一律空回答：CDN 在这条记录里塞 ipv4hint/ipv6hint，会把客户端
- *      直接引到境外或劣质边缘（并绕过 fakeip 的域名分流），客户端拿不到就回退 A/AAAA
- *   4. 域名类模块按 target 分派：direct → 本地真实解析（直连本来就要真实 IP，省掉后续一次
- *      resolve），先问阿里，`DIRECT_EVAL_TIMEOUT` 内没答就换 DNSPod；其余 → fakeip（解析交给出口侧）
- *   5. 其余查询类型（TXT/SRV 等）→ 本地：跨洋问没有意义
- *   6. 未命中任何域名表的 A/AAAA：本地 + 境外两路并发（evaluate 不阻塞），
+ *   2. 域名类模块严格跟随 order.yaml：direct → 本地真实解析（含 AAAA，保留直连 HTTPS/SVCB）；
+ *      其余 → fakeip。仍位于首个 direct 模块之前的代理例外保留 A+AAAA fakeip，其余代理模块
+ *      只把 A 交 fakeip，并在同一位置明确将 AAAA 空答，避免后续 direct 规则反向接管。
+ *   3. 未被域名模块命中的 AAAA/HTTPS/SVCB 空回答；CDN hints 不应绕过后续 fakeip 分流。
+ *   4. 其余查询类型（TXT/SRV 等）→ 本地：跨洋问没有意义
+ *   5. 未命中任何域名表的 A/AAAA：本地 + 境外两路并发（evaluate 不阻塞），
  *      本地答案是 CN/内网 IP 就 race 抢先用（快），否则等远端那份（准）
  */
 export function buildDnsRules({ order, modules }) {
-  const domainOrder = order.filter(({ module }) => modules[module].behavior === 'domain');
+  const domainOrder = order.filter(({ module }) => {
+    const mod = modules[module];
+    return mod.behavior === 'domain' || mod.dnsDomain;
+  });
   const firstDirect = domainOrder.findIndex(({ target }) => target === 'direct');
-
-  // order.yaml 里排在所有 direct 模块之前的代理模块（overrides / subscription）：
-  // DNS 也必须最优先。这些域名在上游 direct.txt 里也有一份（Google Fonts / gstatic / pki.goog …），
-  // 一旦让 direct 分支先匹配，就会拿本地被污染的国内 IP 去直连——每条连接空等 5 秒才失败。
-  const priorityProxies = [];
-  const directBlocks = [];
-  const fakeipBlocks = [];
-  const fakeipRuleOf = (module) => ({
-    rule_set: [module], query_type: ['A', 'AAAA'], action: 'route', server: FAKEIP_DNS,
-  });
-
-  domainOrder.forEach(({ module, target }, idx) => {
-    if (target === 'direct') {
-      // 先问阿里，超时就换 DNSPod：两台不能同时 evaluate——匿名 evaluate 的结果会被后一条覆盖
-      // （启动日志会告警 “evaluated response is overwritten”），只能串成“主 + 兜底”链
-      directBlocks.push(
-        { rule_set: [module], action: 'evaluate', server: LOCAL_DNS, timeout: DIRECT_EVAL_TIMEOUT },
-        { rule_set: [module], match_response: true, action: 'respond' },
-        { rule_set: [module], action: 'route', server: LOCAL_DNS_2 },
-      );
-      return;
-    }
-    if (firstDirect === -1 || idx < firstDirect) priorityProxies.push(fakeipRuleOf(module));
-    else fakeipBlocks.push(fakeipRuleOf(module));
-  });
 
   const rules = [
     { domain_suffix: LAN_SUFFIXES, action: 'route', server: LOCAL_DNS },
     { domain_suffix: NTP_HOSTS, action: 'route', server: LOCAL_DNS },
-    ...priorityProxies,
-    ...directBlocks,
-    // 到这里还没命中的 AAAA 才清空：直连域名要真实 AAAA（自有服务器可能只监听 IPv6），
-    // 代理域名/未知域名的 AAAA 没意义（节点没有 v6 出口）
+  ];
+
+  domainOrder.forEach(({ module, target }, idx) => {
+    const mod = modules[module];
+    const ruleSet = dnsRuleSetTag(module, mod);
+    if (target === 'direct') {
+      rules.push(...directDnsRules(ruleSet));
+      return;
+    }
+    const preserveIPv6Fakeip = firstDirect === -1 || idx < firstDirect;
+    rules.push({
+      rule_set: [ruleSet],
+      query_type: preserveIPv6Fakeip ? ['A', 'AAAA'] : ['A'],
+      action: 'route',
+      server: FAKEIP_DNS,
+    });
+    if (!preserveIPv6Fakeip) {
+      rules.push({
+        rule_set: [ruleSet],
+        query_type: ['AAAA'],
+        action: 'predefined',
+        rcode: 'NOERROR',
+      });
+    }
+  });
+
+  // 到这里还没命中的 AAAA/HTTPS/SVCB 才清空；直连域名规则已在前方按真实类型处理。
+  rules.push(
     { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
     { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' },
-    ...fakeipBlocks,
-  ];
+  );
 
   rules.push({ query_type: ['A', 'AAAA'], invert: true, action: 'route', server: LOCAL_DNS });
 
@@ -144,11 +153,25 @@ export function renderSingbox({
       update_interval: '1d',
     };
   });
+  for (const { module } of order) {
+    if (!modules[module].dnsDomain) continue;
+    ruleSet.push({
+      type: 'remote',
+      tag: `${module}-dns`,
+      format,
+      url: `${baseUrl}/singbox/rules/${module}-dns.${ext}`,
+      update_interval: '1d',
+    });
+  }
 
   // 配置级前置动作（不随 order 变化）：
   //   sniff      → 从连接里识别域名/协议
   //   hijack-dns → 把发往 53 端口的 DNS 拉进 sing-box 自己的 DNS
-  const rules = [{ action: 'sniff' }, { action: 'hijack-dns', protocol: 'dns' }];
+  const rules = [
+    { action: 'sniff' },
+    { action: 'hijack-dns', protocol: 'dns' },
+    { domain_suffix: NTP_HOSTS, network: 'udp', port: 123, action: 'route', outbound: 'direct' },
+  ];
   let resolveInserted = false;
   for (const { module, target } of order) {
     const mod = modules[module];

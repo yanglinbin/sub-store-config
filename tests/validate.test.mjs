@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
-import { validateDist } from '../build/validate.mjs';
+import { validateDist, checkSingboxReferences } from '../build/validate.mjs';
 
 /**
  * 造一份最小 dist。两端模板都要有 rule_set / rule-providers，
@@ -97,4 +97,36 @@ test('mihomo rule-provider 用了不支持的扩展名时报错', async () => {
   const r = await validateDist({ distDir: d, baseUrl: 'x', skipBinaries: true });
   assert.equal(r.ok, false);
   assert.ok(r.problems.some((p) => p.includes('扩展名不支持')));
+});
+
+test('显式交叉检查 sing-box 的 route/DNS/outbound 引用', () => {
+  const problems = checkSingboxReferences({
+    outbounds: [
+      { type: 'selector', tag: 'proxies', outbounds: ['DIRECT'] },
+      { type: 'direct', tag: 'DIRECT' },
+    ],
+    route: {
+      final: 'missing-final',
+      default_domain_resolver: 'missing-dns',
+      rule_set: [{ tag: 'defined' }],
+      rules: [
+        { rule_set: 'missing-route-set', action: 'route', outbound: 'missing-outbound' },
+      ],
+    },
+    dns: {
+      servers: [{ tag: 'local-dns', domain_resolver: 'missing-helper' }],
+      rules: [
+        { rule_set: ['missing-dns-set'], action: 'route', server: 'missing-server' },
+      ],
+      final: 'missing-final-dns',
+    },
+  });
+  assert.ok(problems.some((p) => p.includes('route.final')));
+  assert.ok(problems.some((p) => p.includes('route.default_domain_resolver')));
+  assert.ok(problems.some((p) => p.includes('route.rules[0].rule_set')));
+  assert.ok(problems.some((p) => p.includes('route.rules[0].outbound')));
+  assert.ok(problems.some((p) => p.includes('dns.servers[0].domain_resolver')));
+  assert.ok(problems.some((p) => p.includes('dns.rules[0].rule_set')));
+  assert.ok(problems.some((p) => p.includes('dns.rules[0].server')));
+  assert.ok(problems.some((p) => p.includes('dns.final')));
 });

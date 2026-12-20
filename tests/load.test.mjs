@@ -45,6 +45,15 @@ test('非法 behavior 抛错', () => {
   assert.throws(() => loadModules(join(d, 'm.yaml')), /behavior/);
 });
 
+test('dns_domain 只允许 classical 模块，并保留为 dnsDomain 标记', () => {
+  const d = tmp();
+  const path = join(d, 'm.yaml');
+  writeFileSync(path, 'a:\n  behavior: classical\n  dns_domain: true\n');
+  assert.equal(loadModules(path).a.dnsDomain, true);
+  writeFileSync(path, 'a:\n  behavior: domain\n  dns_domain: true\n');
+  assert.throws(() => loadModules(path), /只适用于 classical/);
+});
+
 test('loadAll 读通仓库真实配置', () => {
   const { regions, modules, order } = loadAll();
   // 数量不写死：模块数由 order.yaml 决定，这里只校验「order 里每个模块都有定义」
