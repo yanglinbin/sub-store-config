@@ -6,6 +6,14 @@
       { "type": "https", "tag": "local-dns", "server": "223.5.5.5", "path": "/dns-query" },
       { "type": "https", "tag": "local-dns-2", "server": "doh.pub", "path": "/dns-query", "domain_resolver": "local-dns-udp" },
       { "type": "udp", "tag": "local-dns-udp", "server": "223.6.6.6" },
+      {
+        "type": "https",
+        "tag": "v6-probe",
+        "server": "dns.alidns.com",
+        "path": "/dns-query",
+        "tls": { "enabled": true, "server_name": "dns.alidns.com" },
+        "domain_resolver": { "server": "local-dns", "strategy": "ipv6_only" }
+      },
       { "type": "https", "tag": "remote-dns", "server": "1.1.1.1", "path": "/dns-query", "detour": "proxies" },
       { "type": "tls", "tag": "remote-dns-2", "server": "8.8.8.8", "detour": "proxies" },
       { "type": "fakeip", "tag": "fakeip", "inet4_range": "198.18.0.0/15", "inet6_range": "fc00::/18" }

@@ -8,6 +8,13 @@ const TPL = 'templates/singbox.json.tpl';
 const LOCAL_DNS = 'local-dns';
 /** 国内第二路 DNS（DNSPod DoH）：与阿里云竞速，任一台慢/挂掉都会被绕过 */
 const LOCAL_DNS_2 = 'local-dns-2';
+/** 仅绑定 IPv6 的 DoH 探针：必须真的完成一次 IPv6 往返，才认定 IPv6 可用 */
+const V6_PROBE_DNS = 'v6-probe';
+/** 只有公网单播地址才算可用 IPv6；链路本地 fe80::/10、ULA fc00::/7、TUN 的 fdfe::/16 都不匹配 */
+const GLOBAL_IPV6_PREFIX = '2000::/3';
+const V6_ANSWER = 'v6-answer';
+/** 兜底等待时间：地址黑洞时不能让 AAAA 把首包拖太久 */
+const V6_PROBE_TIMEOUT = '1s';
 const REMOTE_DNS = 'remote-dns';
 /** 境外第二路 DNS（Google TLS），与 Cloudflare 竞速 */
 const REMOTE_DNS_2 = 'remote-dns-2';
@@ -51,13 +58,16 @@ function directDnsRules(ruleSet) {
 
 /**
  * DNS 分流规则（顺序即语义）：
- *   1. 内网域名 / NTP → 本地
- *   2. 域名类模块严格跟随 order.yaml：direct → 本地真实解析（含 AAAA，保留直连 HTTPS/SVCB）；
- *      其余 → fakeip。仍位于首个 direct 模块之前的代理例外保留 A+AAAA fakeip，其余代理模块
- *      只把 A 交 fakeip，并在同一位置明确将 AAAA 空答，避免后续 direct 规则反向接管。
- *   3. 未被域名模块命中的 AAAA/HTTPS/SVCB 空回答；CDN hints 不应绕过后续 fakeip 分流。
- *   4. 其余查询类型（TXT/SRV 等）→ 本地：跨洋问没有意义
- *   5. 未命中任何域名表的 A/AAAA：本地 + 境外两路并发（evaluate 不阻塞），
+ *   1. 内网域名 → 本地（即使公网只有 IPv4，局域网 IPv6 仍由本地 DNS 决定）
+ *   2. AAAA 自适应门：默认接口没有公网 IPv6 地址时直接空答；有地址时还必须用
+ *      ipv6_only 的 v6-probe 完成一次真实往返，探针超时/失败同样空答（地址存在 ≠ 有连通性）。
+ *      这样纯 IPv4 网络不会拿到无用 AAAA / FakeIP v6，网络切换后每次查询都会重新判断。
+ *   3. NTP → 本地
+ *   4. 域名类模块严格跟随 order.yaml：direct → 本地真实解析（含 AAAA 与 HTTPS/SVCB）；
+ *      其余 → fakeip（A+AAAA；无可用 IPv6 时已被第 2 步截获，不会分配 FakeIP v6）。
+ *   5. 未被域名模块命中的 HTTPS/SVCB 空回答，避免 CDN hints 绕过后续 fakeip 分流。
+ *   6. 其余查询类型（TXT/SRV 等）→ 本地：跨洋问没有意义
+ *   7. 未命中任何域名表的 A/AAAA：本地 + 境外两路并发（evaluate 不阻塞），
  *      本地答案是 CN/内网 IP 就 race 抢先用（快），否则等远端那份（准）
  */
 export function buildDnsRules({ order, modules }) {
@@ -65,42 +75,63 @@ export function buildDnsRules({ order, modules }) {
     const mod = modules[module];
     return mod.behavior === 'domain' || mod.dnsDomain;
   });
-  const firstDirect = domainOrder.findIndex(({ target }) => target === 'direct');
 
   const rules = [
     { domain_suffix: LAN_SUFFIXES, action: 'route', server: LOCAL_DNS },
+    {
+      type: 'logical',
+      mode: 'and',
+      rules: [
+        { query_type: ['AAAA'] },
+        { default_interface_address: [GLOBAL_IPV6_PREFIX], invert: true },
+      ],
+      action: 'predefined',
+      rcode: 'NOERROR',
+    },
+    {
+      type: 'logical',
+      mode: 'and',
+      rules: [
+        { query_type: ['AAAA'] },
+        { default_interface_address: [GLOBAL_IPV6_PREFIX] },
+      ],
+      action: 'evaluate',
+      server: V6_PROBE_DNS,
+      tag: V6_ANSWER,
+      timeout: V6_PROBE_TIMEOUT,
+      disable_cache: true,
+    },
+    {
+      type: 'logical',
+      mode: 'and',
+      rules: [
+        { query_type: ['AAAA'] },
+        // 必须带一个条件项：只有响应缺失时 invert 才返回 true；响应存在时 Match 才会正常求值并取反
+        { match_response: V6_ANSWER, query_type: ['AAAA'], invert: true },
+      ],
+      action: 'predefined',
+      rcode: 'NOERROR',
+    },
     { domain_suffix: NTP_HOSTS, action: 'route', server: LOCAL_DNS },
   ];
 
-  domainOrder.forEach(({ module, target }, idx) => {
+  domainOrder.forEach(({ module, target }) => {
     const mod = modules[module];
     const ruleSet = dnsRuleSetTag(module, mod);
     if (target === 'direct') {
       rules.push(...directDnsRules(ruleSet));
       return;
     }
-    const preserveIPv6Fakeip = firstDirect === -1 || idx < firstDirect;
     rules.push({
       rule_set: [ruleSet],
-      query_type: preserveIPv6Fakeip ? ['A', 'AAAA'] : ['A'],
+      query_type: ['A', 'AAAA'],
       action: 'route',
       server: FAKEIP_DNS,
     });
-    if (!preserveIPv6Fakeip) {
-      rules.push({
-        rule_set: [ruleSet],
-        query_type: ['AAAA'],
-        action: 'predefined',
-        rcode: 'NOERROR',
-      });
-    }
   });
 
-  // 到这里还没命中的 AAAA/HTTPS/SVCB 才清空；直连域名规则已在前方按真实类型处理。
-  rules.push(
-    { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
-    { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' },
-  );
+  // 到这里还没命中的 HTTPS/SVCB 才清空；直连域名规则已在前方按真实类型处理。
+  rules.push({ query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' });
 
   rules.push({ query_type: ['A', 'AAAA'], invert: true, action: 'route', server: LOCAL_DNS });
 
@@ -119,6 +150,23 @@ export function buildDnsRules({ order, modules }) {
   rules.push({ match_response: REMOTE_ANSWER_2, action: 'respond' });
 
   return rules;
+}
+
+/**
+ * 纯 IPv4 网络不进 IPv6 出站：默认接口没有公网 IPv6 地址时 reject IPv6。
+ *  - 前置规则匹配原始目标地址（IPv6 字面量/缓存 FakeIP v6）；
+ *  - resolve 之后的规则用 ip_cidr ::/0 匹配解析出来的 IPv6 地址。
+ */
+export function adaptiveIpv6RejectRule(condition) {
+  return {
+    type: 'logical',
+    mode: 'and',
+    rules: [
+      condition,
+      { default_interface_address: [GLOBAL_IPV6_PREFIX], invert: true },
+    ],
+    action: 'reject',
+  };
 }
 
 /** 只做模板替换与自检；策略组由 Sub-Store 脚本在运行时重建。 */
@@ -170,6 +218,7 @@ export function renderSingbox({
   const rules = [
     { action: 'sniff' },
     { action: 'hijack-dns', protocol: 'dns' },
+    adaptiveIpv6RejectRule({ ip_version: 6 }),
     { domain_suffix: NTP_HOSTS, network: 'udp', port: 123, action: 'route', outbound: 'direct' },
   ];
   let resolveInserted = false;
@@ -179,6 +228,7 @@ export function renderSingbox({
     // 否则 fakeip 模式下目标地址是 198.18.x，geoip 规则永远不命中
     if (!resolveInserted && mod.behavior === 'ipcidr') {
       rules.push({ action: 'resolve', server: 'local-dns' });
+      rules.push(adaptiveIpv6RejectRule({ ip_cidr: ['::/0'] }));
       resolveInserted = true;
     }
     rules.push(

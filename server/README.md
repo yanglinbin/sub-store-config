@@ -15,11 +15,11 @@
 
 | 文件 | 做什么 |
 |---|---|
-| `defaults/sbc-update` | 装到 `/etc/default/sbc-update`（**600 root:root**，含 token，只有 root 可读）：指定订阅源为服务器专用文件（`…/api/file/singbox-server`，带 `redirect=1`），以及 IPv4 副本源（`…/api/file/singbox-server-ipv4`，`redirect=1&ipv4=1`） |
+| `defaults/sbc-update` | 装到 `/etc/default/sbc-update`（**600 root:root**，含 token，只有 root 可读）：主订阅源为服务器专用自适应文件（`…/api/file/singbox-server`，`redirect=1`）；`singbox-server-ipv4` 仅作为旧 IPv4 兼容入口，由 `sbc-switch.sh ipv4` 按需使用 |
 | `defaults/sbc-alert` | 装到 `/etc/default/sbc-alert`（600 root:root）：可选配置 `ALERT_WEBHOOK_URL`；已存在就不覆盖（重装不会改本地 webhook） |
-| `sbc-update.sh` | 从 Sub-Store 拉最新的 sing-box 配置，过六道闸（下载 / 形状 / 节点数≥5 / `auto_redirect` 必须存在 / `sing-box check` / `/etc/sing-box` 下不许有额外 `*.json`）后原子替换并重启；内容没变则不重启。同时维护**两份主配置**：`/var/lib/sbc-update/config.dual.json`（双栈）和 `config.ipv4.json`（纯 v4，副产物，任一闸不过只告警、保留旧文件）。**不能**放 `/etc/sing-box` —— 单元是 `sing-box -C /etc/sing-box`，会把目录里所有 `*.json` 合并加载，多一份就 `duplicate inbound tag` 起不来；`config.json` 装哪份由 `/etc/default/sbc-switch` 的 `MODE` 决定。订阅源优先级：环境变量 > `/etc/default/sbc-update` > 内置默认 |
-| `defaults/sbc-switch` | 装到 `/etc/default/sbc-switch`：`MODE=dual \| ipv4`，记当前生效的是哪份；已存在就不覆盖（重装不会改回默认） |
-| `sbc-switch.sh` | `sbc-switch.sh [dual\|ipv4\|status]`：把对应的主配置装成 `/etc/sing-box/config.json` 并重启，起不来自动回滚到切换前那份 |
+| `sbc-update.sh` | 每天只拉**一份**自适应双栈主配置（`singbox-server`），过闸（下载 / 形状 / 节点数≥5 / `auto_redirect` / `v6-probe` 与 `default_interface_address` 自适应标记 / `sing-box check` / `/etc/sing-box` 下不许有额外 `*.json`）后暂存到 `/var/lib/sbc-update/config.adaptive.json` 并原子替换/重启；内容没变不重启；失败保留旧配置。**不再**每日下载或独立维护 `config.dual.json` / `config.ipv4.json`。暂存目录不能放 `/etc/sing-box`（`-C` 会合并所有 `*.json`）。`MODE=ipv4` 旧兼容模式下只暂存自适应配置，不覆盖生效文件。订阅源优先级：环境变量 > `/etc/default/sbc-update` > 内置默认 |
+| `defaults/sbc-switch` | 装到 `/etc/default/sbc-switch`：`MODE=adaptive`（默认，推荐）或 `ipv4`（旧兼容）；已存在就不覆盖（重装不会改回默认） |
+| `sbc-switch.sh` | `adaptive`（默认）切回单份自适应配置；`ipv4` 旧入口**按需**拉取 `singbox-server-ipv4` 并切换；`rollback [备份文件]` 回滚到指定/最近 `/etc/sing-box/config.json.bak.*`；`status` 查看当前模式与备份。切换/回滚后重启失败自动恢复切换前配置与模式 |
 | `sbc-sync-dist.sh` | 把 `dist` 分支（单 commit，强推）同步到 `/data/nginx/html/sbc`，让客户端从本站拉 `.srs`；工作副本在 `/opt/sbc-dist`（可随时删掉重建）；部署前按 `singbox/template.json` 逐项校验本地规则引用（缺失、空文件、越界路径、符号链接均失败），并以 `.srs` 数量阈值兜底；失败时不触碰旧站点 |
 | `sbc-backup.sh` | 把 `/data/sub-store-data` 打包成 `/var/backups/sbc/sub-store-data-<时间戳>.tar.gz`（先校验包里含 `sub-store.json`）；备份目录 700、备份文件 600；只保留最近 30 份；恢复命令见脚本头注释 |
 | `sbc-alert.sh` | systemd `OnFailure` 告警入口（参数是失败单元名）：摘要写入 journal（`logger -t sbc-alert`，订阅 URL/token 已脱敏）；若 `/etc/default/sbc-alert` 配了 `ALERT_WEBHOOK_URL`，再 POST JSON 给 Orca webhook |
@@ -86,6 +86,10 @@ sudo /usr/local/bin/sbc-update.sh
 |---|---|
 | 立刻刷新静态站点 | `sudo systemctl start sbc-sync-dist.service`（或 `sudo /usr/local/bin/sbc-sync-dist.sh`） |
 | 立刻重拉配置 | `sudo systemctl start sbc-update.service`（或 `sudo /usr/local/bin/sbc-update.sh`） |
+| 查看当前模式/暂存/备份 | `sudo /usr/local/bin/sbc-switch.sh status` |
+| 切回自适应双栈 | `sudo /usr/local/bin/sbc-switch.sh adaptive` |
+| 强制旧 IPv4 兼容模式 | `sudo /usr/local/bin/sbc-switch.sh ipv4`（按需下载，不参与每日更新） |
+| 回滚到上一份备份 | `sudo /usr/local/bin/sbc-switch.sh rollback` |
 | 手动备份 Sub-Store 数据 | `sudo systemctl start sbc-backup.service`（或 `sudo /usr/local/bin/sbc-backup.sh`） |
 | 查看备份 | `ls -la /var/backups/sbc`（目录 700、文件 600；只保留最近 30 份） |
 | 恢复 Sub-Store 数据 | 先 `sudo docker stop sub-store`；再 `sudo tar -xzf /var/backups/sbc/sub-store-data-<时间戳>.tar.gz -C /data && sudo chown -R root:root /data/sub-store-data && sudo chmod 700 /data/sub-store-data && sudo chmod 600 /data/sub-store-data/*`；最后 `sudo docker start sub-store` |
@@ -94,7 +98,7 @@ sudo /usr/local/bin/sbc-update.sh
 | 看重启/同步日志 | `journalctl -u sbc-update -u sbc-sync-dist -u sbc-backup -n 100` / `journalctl -u sing-box -n 100` |
 | 看定时器下次触发 | `systemctl list-timers 'sbc-*'` |
 | 临时换订阅源/仓库 | `SUBSTORE_FILE_URL=… sbc-update.sh`、`REPO=… sbc-sync-dist.sh` |
-| 回滚配置 | `sudo install -o root -g sing-box -m 640 /etc/sing-box/config.json.bak.<时间戳> /etc/sing-box/config.json && sudo systemctl restart sing-box` |
+| 回滚配置 | `sudo /usr/local/bin/sbc-switch.sh rollback`，或手工 `sudo install -o root -g sing-box -m 640 /etc/sing-box/config.json.bak.<时间戳> /etc/sing-box/config.json && sudo systemctl restart sing-box` |
 | 备份清单 | `ls -1t /etc/sing-box/config.json.bak.*`（只保留最近 3 份） |
 | 静态目录直接看 | `ls /data/nginx/html/sbc`、`curl -I https://sub-store.yilabao.top/sbc/build-info.json` |
 
@@ -160,5 +164,7 @@ sudo docker run -d --name sub-store --restart unless-stopped \
 | 容器完全断网 | 订阅源指错成桌面共用文件（配置里没有 `auto_redirect`），容器悄悄退回直连 | `sbc-update` 有强制闸会拒绝这种配置；手工排查：`grep -c '"auto_redirect": true' /etc/sing-box/config.json` 应为 1 |
 | 客户端 Windows 上配置 `FATAL`：`auto_redirect is only supported on Linux` | `auto_redirect` 仅 Linux 支持，写进共用模板会让桌面端失败 | 模板保持不带该字段，只在服务器链接上用 `&redirect=1` 注入（见主 README） |
 | `sbc-update` 天天 `[FAIL] 节点数只有 0 个` | 订阅失效/机场面板改路径 | 修 Sub-Store 订阅；脚本不会替换旧配置，服务仍在跑 |
+| `sbc-update` 报缺少 `v6-probe` / `default_interface_address` | 订阅源还指向旧模板/旧文件，或 `sbc-sync-dist` 没同步 | 先同步 `dist`，确认 `singbox-server` 使用同一自适应模板与脚本；失败会保留旧配置 |
+| 服务器想临时强制 IPv4 | 自适应在“有地址无连通”下已回退 IPv4；如需彻底关闭 IPv6 | `sudo /usr/local/bin/sbc-switch.sh ipv4`，恢复用 `adaptive` |
 | 站点 404 `/sbc/...` | nginx 片段没贴或没 reload，或 `sbc-sync-dist` 没跑过 | `curl -I …/sbc/build-info.json`；`journalctl -u sbc-sync-dist` |
 | `sbc-update` / `sbc-sync-dist` / `sbc-backup` 定时任务失败 | systemd 触发 `OnFailure=sbc-alert@%n.service` | 看 `journalctl -t sbc-alert -n 20` 与 `journalctl -u <unit>`；配了 `ALERT_WEBHOOK_URL` 还会推送告警 |

@@ -86,9 +86,9 @@ test('模板默认直连、DNS 回退、F1TV DNS 与 FakeIP 排除范围保持�
   );
   assert.deepEqual(f1tvAAAA, {
     rule_set: ['f1tv-dns'],
-    query_type: ['AAAA'],
-    action: 'predefined',
-    rcode: 'NOERROR',
+    query_type: ['A', 'AAAA'],
+    action: 'route',
+    server: 'fakeip',
   });
 
   const routeOverrides = cfg.route.rules.find((r) => r.rule_set === 'overrides');

@@ -85,7 +85,11 @@ export function checkSingboxReferences(config) {
   if (config.route?.final && !outboundTags.has(config.route.final)) missing('route.final', config.route.final);
   if (
     config.route?.default_domain_resolver &&
-    !dnsTags.has(config.route.default_domain_resolver)
+    !dnsTags.has(
+      typeof config.route.default_domain_resolver === 'string'
+        ? config.route.default_domain_resolver
+        : config.route.default_domain_resolver.server,
+    )
   ) {
     missing('route.default_domain_resolver', config.route.default_domain_resolver);
   }
@@ -100,8 +104,12 @@ export function checkSingboxReferences(config) {
   }
   if (config.dns?.final && !dnsTags.has(config.dns.final)) missing('dns.final', config.dns.final);
   for (const [i, server] of dnsServers.entries()) {
-    if (server?.domain_resolver && !dnsTags.has(server.domain_resolver)) {
-      missing(`dns.servers[${i}].domain_resolver`, server.domain_resolver);
+    const resolver =
+      typeof server?.domain_resolver === 'string'
+        ? server.domain_resolver
+        : server?.domain_resolver?.server;
+    if (resolver && !dnsTags.has(resolver)) {
+      missing(`dns.servers[${i}].domain_resolver`, resolver);
     }
     if (server?.detour && !outboundTags.has(server.detour)) {
       missing(`dns.servers[${i}].detour`, server.detour);
@@ -112,6 +120,116 @@ export function checkSingboxReferences(config) {
       if (!ruleSetTags.has(tag)) missing(`dns.rules[${i}].rule_set`, tag);
     }
     if (rule?.server && !dnsTags.has(rule.server)) missing(`dns.rules[${i}].server`, rule.server);
+  }
+  return problems;
+}
+
+/** 自适应双栈模板的结构性不变量：防止后续改动把地址门/连通性探针/防绕行约束删掉。 */
+export function checkAdaptiveInvariants(config) {
+  const problems = [];
+  const dnsServers = config.dns?.servers ?? [];
+  const dnsRules = config.dns?.rules ?? [];
+  const routeRules = config.route?.rules ?? [];
+  const walk = (value, visitor) => {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, visitor);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    visitor(value);
+    for (const child of Object.values(value)) walk(child, visitor);
+  };
+  const probe = dnsServers.find((s) => s?.tag === 'v6-probe');
+  if (!probe) {
+    problems.push('缺少 v6-probe DNS 服务器（IPv6 连通性探针）');
+  } else {
+    const resolver =
+      typeof probe.domain_resolver === 'string'
+        ? probe.domain_resolver
+        : probe.domain_resolver?.server;
+    const strategy = probe.domain_resolver?.strategy;
+    if (probe.detour) problems.push('v6-probe 不能 detour 到代理，否则无法证明直连 IPv6 可用');
+    if (!resolver) problems.push('v6-probe 缺少 domain_resolver（无法强制只解析 AAAA 并直连）');
+    if (resolver && !dnsServers.some((s) => s?.tag === resolver)) {
+      problems.push(`v6-probe 的 domain_resolver 指向不存在的 DNS 服务器 "${resolver}"`);
+    }
+    if (strategy !== 'ipv6_only') {
+      problems.push('v6-probe 的 domain_resolver.strategy 必须是 ipv6_only');
+    }
+    if (resolver && resolver !== 'local-dns') {
+      problems.push('v6-probe 的 domain_resolver 必须是直连的 local-dns，避免解析环路');
+    }
+  }
+
+  let hasNoV6Gate = false;
+  let hasProbeEval = false;
+  let hasProbeFailureGate = false;
+  for (const rule of dnsRules) {
+    const json = JSON.stringify(rule);
+    if (json.includes('"default_interface_address"') && json.includes('"query_type":["AAAA"]')) {
+      if (json.includes('"invert":true') && rule.action === 'predefined' && rule.rcode === 'NOERROR') {
+        hasNoV6Gate = true;
+      }
+    }
+    if (rule.action === 'evaluate' && rule.server === 'v6-probe') {
+      hasProbeEval = true;
+      if (!rule.tag) problems.push('v6-probe evaluate 规则缺少 tag');
+      if (rule.disable_cache !== true) {
+        problems.push('v6-probe evaluate 必须 disable_cache，否则网络切换后会复用旧结论');
+      }
+    }
+    if (json.includes('"match_response":"v6-answer"') && json.includes('"invert":true') && rule.action === 'predefined') {
+      hasProbeFailureGate = true;
+    }
+  }
+  if (!hasNoV6Gate) {
+    problems.push('DNS 缺少“默认接口无公网 IPv6 时 AAAA 空答”的地址门');
+  }
+  if (!hasProbeEval) {
+    problems.push('DNS 缺少“有公网 IPv6 地址时先跑 v6-probe”的 evaluate 规则');
+  }
+  if (!hasProbeFailureGate) {
+    problems.push('DNS 缺少“v6-probe 无响应时 AAAA 空答”的兜底规则');
+  }
+  walk(dnsRules, (node) => {
+    for (const cidr of node.default_interface_address ?? []) {
+      if (cidr !== '2000::/3') {
+        problems.push(`default_interface_address 只允许公网单播 2000::/3，实际出现 ${cidr}`);
+      }
+    }
+  });
+
+  const adaptiveRejects = routeRules.filter(
+    (r) =>
+      r?.type === 'logical' &&
+      r.action === 'reject' &&
+      Array.isArray(r.rules) &&
+      r.rules.some((sub) => sub && 'default_interface_address' in sub) &&
+      r.rules.some((sub) => sub && (sub.ip_version === 6 || sub.ip_cidr)),
+  );
+  if (adaptiveRejects.length < 2) {
+    problems.push('路由缺少自适应 IPv6 兜底 reject 规则（前置 ip_version + resolve 后 ip_cidr）');
+  }
+  walk(routeRules, (node) => {
+    for (const cidr of node.default_interface_address ?? []) {
+      if (cidr !== '2000::/3') {
+        problems.push(`路由 default_interface_address 只允许 2000::/3，实际出现 ${cidr}`);
+      }
+    }
+  });
+  if (config.route?.auto_detect_interface !== true) {
+    problems.push('route.auto_detect_interface 必须为 true，避免出站被 TUN 接管或绕行');
+  }
+  const defaultResolver =
+    typeof config.route?.default_domain_resolver === 'string'
+      ? config.route.default_domain_resolver
+      : config.route?.default_domain_resolver?.server;
+  if (defaultResolver !== 'local-dns') {
+    problems.push(`route.default_domain_resolver 必须是直连 local-dns，实际 ${defaultResolver}`);
+  }
+  const localDns = dnsServers.find((s) => s?.tag === 'local-dns');
+  if (localDns?.detour) {
+    problems.push('local-dns 不能 detour 到代理，否则节点域名解析会形成环路');
   }
   return problems;
 }
@@ -224,6 +342,9 @@ export async function validateDist({ distDir = 'dist', baseUrl, skipBinaries = f
     problems.push(...diffSequences(mihomoConfig, singboxConfig));
     problems.push(...checkSingboxFormats(singboxConfig));
     problems.push(...checkSingboxReferences(singboxConfig));
+    if (existsSync(join(dir, 'build-info.json'))) {
+      problems.push(...checkAdaptiveInvariants(singboxConfig));
+    }
     problems.push(...checkMihomoFormats(mihomoConfig));
   }
 
