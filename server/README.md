@@ -23,7 +23,8 @@
 | `sbc-sync-dist.sh` | 把 `dist` 分支（单 commit，强推）同步到 `/data/nginx/html/sbc`，让客户端从本站拉 `.srs`；工作副本在 `/opt/sbc-dist`（可随时删掉重建）；部署前按 `singbox/template.json` 逐项校验本地规则引用（缺失、空文件、越界路径、符号链接均失败），并以 `.srs` 数量阈值兜底；失败时不触碰旧站点 |
 | `sbc-backup.sh` | 把 `/data/sub-store-data` 打包成 `/var/backups/sbc/sub-store-data-<时间戳>.tar.gz`（先校验包里含 `sub-store.json`）；备份目录 700、备份文件 600；只保留最近 30 份；恢复命令见脚本头注释 |
 | `sbc-alert.sh` | systemd `OnFailure` 告警入口（参数是失败单元名）：摘要写入 journal（`logger -t sbc-alert`，订阅 URL/token 已脱敏）；若 `/etc/default/sbc-alert` 配了 `ALERT_WEBHOOK_URL`，再 POST JSON 给 Orca webhook |
-| `install.sh` | 幂等安装：脚本 → `/usr/local/bin`（700）、单元 → `/etc/systemd/system`、`defaults/sbc-update` → `/etc/default/`（600，覆盖）、`defaults/sbc-switch` 与 `defaults/sbc-alert` → `/etc/default/`（已存在不覆盖）、`daemon-reload`、启用 3 个 timer |
+| `sbc-monitor.sh` | 每 5 分钟只读检查 urltest 当前节点/失败率、节点组健康、同步新鲜度、sing-box 异常退出、IPv6 探针质量；告警复用 `sbc-alert`，自带 30m 冷却/去重/恢复；`--simulate` 离线演示，不发送真实通知 |
+| `install.sh` | 幂等安装：脚本 → `/usr/local/bin`（700）、单元 → `/etc/systemd/system`、`defaults/sbc-update` → `/etc/default/`（600，覆盖）、`defaults/sbc-switch` 与 `defaults/sbc-alert` → `/etc/default/`（已存在不覆盖）、`daemon-reload`、启用 4 个 timer |
 | `systemd/sbc-update.service` | `oneshot`，跑 `sbc-update.sh`；带 `OnFailure=sbc-alert@%n.service` |
 | `systemd/sbc-update.timer` | `OnCalendar=*-*-* 05:00:00`、`Persistent=true`、`RandomizedDelaySec=300` |
 | `systemd/sbc-sync-dist.service` | `oneshot`，跑 `sbc-sync-dist.sh`；带 `OnFailure=sbc-alert@%n.service` |
@@ -31,10 +32,38 @@
 | `systemd/sbc-backup.service` | `oneshot`，跑 `sbc-backup.sh`；带 `OnFailure=sbc-alert@%n.service` |
 | `systemd/sbc-backup.timer` | `OnCalendar=*-*-* 04:20:00`、`Persistent=true`、`RandomizedDelaySec=120`（早于 04:40 同步与 05:00 更新，先留好当天更新前的数据） |
 | `systemd/sbc-alert@.service` | `oneshot` 模板单元，`%i` 是失败单元名，跑 `sbc-alert.sh %i` |
+| `systemd/sbc-monitor.service` | `oneshot`，跑 `sbc-monitor.sh`；带 `OnFailure=sbc-alert@%n.service` |
+| `systemd/sbc-monitor.timer` | `OnCalendar=*:0/5`、`Persistent=true`、`RandomizedDelaySec=30` |
 | `nginx/sbc-static.conf` | 片段：`location /sbc/` 别名到静态目录 |
 
 > `sbc-update.service`、`sbc-sync-dist.service`、`sbc-backup.service` 都带 `OnFailure=sbc-alert@%n.service`：
 > 任一单元失败时会启动 `sbc-alert@<单元名>.service`，把告警写进 journal 并按配置推送 webhook。
+
+### 轻量健康监控
+
+`sbc-monitor.timer` 每 5 分钟只读检查一次，不重启、不改配置：
+
+| 指标 | 判定 | 恢复 |
+|---|---|---|
+| 控制面 | `/version` 不可达 | 下次可达自动清除 |
+| 延迟/失败率 | urltest `now` 为空，或成员没有任何探测结果 | 有可用成员即恢复 |
+| 节点组健康 | urltest 的成员为空/无探测结果 | 成员恢复即恢复 |
+| 同步新鲜度 | `config.adaptive.json` 超过 48h 未更新 | 文件更新即恢复 |
+| 异常退出 | sing-box 单元 inactive；`NRestarts` 增长 | 单元 active 即恢复 |
+| IPv6 探测质量 | 默认接口有公网 IPv6 但配置缺 `v6-probe` | 补回探针即恢复 |
+| DNS 质量 | 固定样本 3 域名 × 3 次，任一 `/dns/query` 失败 | 全部成功即恢复 |
+
+告警先写 `/var/lib/sbc-monitor/state.json`（600），同 key 30 分钟冷却；恢复时只清 active 标记。
+真正的外发仍走 `sbc-alert.sh` 的 `ALERT_WEBHOOK_URL`，monitor 不直接 POST。离线验证：
+
+```sh
+sudo /usr/local/bin/sbc-monitor.sh --simulate   # 只演示去重/冷却/恢复，不发送真实通知
+sudo /usr/local/bin/sbc-monitor.sh --dry-run    # 只读检查，不写状态
+```
+
+局限：`/proxies` 只给最近一次延迟，monitor 用“当前节点为空/探测结果不新鲜”近似失败率，
+不做长期分位数；真正的失败率需要另建采样存储。`--simulate` 只验证告警状态机，不验证真实
+webhook 投递；本轮没有在 ali 上安装 timer 或发送通知。
 
 ## 流量分层
 

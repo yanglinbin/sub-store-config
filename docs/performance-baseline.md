@@ -14,7 +14,7 @@
 | 地区组节点数 | 22 个节点，8 个进地区组 | 22 个节点，22 个进地区组（过滤仍保留） | ali `/proxies` 的 `all` 字段；旧正则 `下载专用\|x0\.01\|电信` |
 | 地区组 | 香港 2、台湾 1、日本 2、美国 1、新加坡 2 | 香港 4、台湾 2、日本 4、美国 2、新加坡 4（按 ali 节点名静态计算） | 22 个节点名 + `config/regions.yaml`；不把“电信”当低倍率（静态重算） |
 | url-test 间隔/容差 | 300s / 500ms | 180s / 80ms | `config/urltest.yaml`；源码语义与模拟见下 |
-| 空闲停止探测 | 默认 30m（模板未显式写） | 15m（显式 `idle_timeout: 900`） | sing-box 1.14.3 `protocol/group/urltest.go` |
+| 空闲停止探测 | 模板未显式写（sing-box 1.14.3 默认 30m） | 15m（显式 `idle_timeout: 900`） | sing-box 1.14.3 `protocol/group/urltest.go` |
 | 切换时是否断连接 | 模板选择器 `interrupt_exist_connections: true`，urltest 未显式写 | urltest 显式 `false`；选择器保持原值 | 避免健康检查切换打断已有连接；选择器行为未改 |
 | DNS 冷/热查询 | 只有零散 spot check | 有 7 个热样本/查询的 P50/P95 | ali `/dns/query`，见 §4 |
 
@@ -134,3 +134,10 @@ sudo npm run probe:adaptive
 - DNS 表是单次采集的 7 个热样本，受当时上游 DNS/控制面负载影响；不是全年统计。
 - 模拟的节点延迟/故障是人工时间线，只用于比较参数相对差异，不代表真实机场质量。
 - 本次没有生产变更；`电信` 节点进入地区组的效果要等新配置下发后由 `/proxies` 复核。
+
+## 8. 阶段四监控（离线）
+
+- `server/sbc-monitor.sh --simulate`：去重/30m 冷却/恢复状态机，输出 `预期=1/1/2`，不发送真实通知。
+- `tests/sbc-monitor.test.mjs`：覆盖健康、无当前节点、冷却去重、IPv6 缺探针、dry-run 不写状态。
+- `probe:adaptive` 已在隔离 netns 内用 sing-box 1.14.3 跑通纯 IPv4/双栈/黑洞/切网/旧入口。
+- 未安装 `sbc-monitor.timer`、未配置/触发真实 webhook；这是部署步骤，不是本次已完成的生产变更。
