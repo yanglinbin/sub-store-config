@@ -10,6 +10,7 @@
 //      不要包成 (async () => { ... })() 悬浮 Promise，否则 $content 会在赋值前被读取。
 const REGIONS = __REGIONS_JSON__;
 const REGION_EXCLUDE = __REGION_EXCLUDE__;
+const URLTEST = __URLTEST_JSON__;
 
 __GROUPING_SRC__
 
@@ -113,8 +114,10 @@ const defs = buildGroupDefs({
   regions: REGIONS,
   style: 'singbox',
   regionExclude: REGION_EXCLUDE,
+  urlTest: URLTEST,
+  aiGroup: true,
 });
-const groupTags = ['proxies', 'direct', 'f1tv', 'final'];
+const groupTags = ['proxies', 'direct', 'f1tv', 'final', 'ai'];
 
 const regionOutbounds = defs
   .filter((d) => d.type === 'urltest')
@@ -125,6 +128,8 @@ const regionOutbounds = defs
     url: d.url,
     interval: d.interval + 's',
     tolerance: d.tolerance,
+    idle_timeout: d.idle_timeout + 's',
+    interrupt_exist_connections: d.interrupt_exist_connections,
   }));
 
 const selectOutbounds = defs
@@ -140,7 +145,7 @@ const selectOutbounds = defs
     return out;
   });
 
-// 顺序 = 客户端显示顺序：节点 → 四个 select（proxies/f1tv/direct/final）→ 地区组 → 其余静态 outbound
+// 顺序 = 客户端显示顺序：节点 → select（proxies/f1tv/ai/direct/final）→ 地区组 → 其余静态 outbound
 config.outbounds = [
   ...nodes,
   ...selectOutbounds,

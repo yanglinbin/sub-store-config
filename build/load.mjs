@@ -6,7 +6,8 @@ import { parseCidr } from './cidr.mjs';
 const BEHAVIORS = new Set(['domain', 'ipcidr', 'classical']);
 const KINDS = new Set(['built', 'remote']);
 const UPSTREAMS = new Set(['geoip']);
-const TARGETS = new Set(['reject', 'direct', 'proxies', 'f1tv']);
+const TARGETS = new Set(['reject', 'direct', 'proxies', 'f1tv', 'ai']);
+const SENSITIVE_TARGETS = new Set(['f1tv', 'ai']);
 
 function readYaml(path) {
   const text = readFileSync(path, 'utf8');
@@ -170,7 +171,9 @@ export function loadOrder(path, { modules } = {}) {
       throw new Error(`order[${i}].module 缺失或为空`);
     }
     if (!TARGETS.has(item.target)) {
-      throw new Error(`order[${i}].target 非法: ${item.target}（只允许 reject/direct/proxies/f1tv）`);
+      throw new Error(
+        `order[${i}].target 非法: ${item.target}（只允许 reject/direct/proxies/f1tv/ai）`,
+      );
     }
     if (seen.has(item.module)) {
       throw new Error(`order 中模块重复: ${item.module}`);
@@ -181,6 +184,15 @@ export function loadOrder(path, { modules } = {}) {
     }
     const entry = { module: item.module, target: item.target };
     if (item.no_resolve === true) entry.no_resolve = true;
+    if (item.allow_cross_region_fallback !== undefined) {
+      if (typeof item.allow_cross_region_fallback !== 'boolean') {
+        throw new Error(`order[${i}].allow_cross_region_fallback 必须是布尔值`);
+      }
+      if (SENSITIVE_TARGETS.has(item.target) && item.allow_cross_region_fallback) {
+        throw new Error(`order[${i}] 的 target=${item.target} 是敏感服务，不允许跨区回退`);
+      }
+      entry.allow_cross_region_fallback = item.allow_cross_region_fallback;
+    }
     return entry;
   });
 }

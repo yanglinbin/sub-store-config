@@ -1,0 +1,9 @@
+# OpenAI 官方域名（含 ChatGPT/Sora/OAI 静态与用户内容）。
+# 不用 `openai` 关键词：上游 direct 里的 `openai-hub.com`、`openai.wf`、`openailab.com`
+# 都是第三方，不能误收。
+domain_suffix:
+  - openai.com
+  - chatgpt.com
+  - oaistatic.com
+  - oaiusercontent.com
+  - sora.com

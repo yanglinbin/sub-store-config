@@ -1,0 +1,8 @@
+# Gemini 只列具体主机，不用 `google.com` / `gemini.com` 整类：
+# `gemini-galaxy.com`、`gemini530.net` 等第三方在 direct 表里，不能被误判。
+domain:
+  - gemini.google.com
+  - bard.google.com
+  - aistudio.google.com
+  - makersuite.google.com
+  - notebooklm.google.com

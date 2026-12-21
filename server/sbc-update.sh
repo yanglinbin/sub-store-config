@@ -78,6 +78,27 @@ restart_or_rollback() {
     fail "新配置导致 sing-box 无法启动，已自动回滚到 $prev"
 }
 
+validate_sensitive_routes() {
+    file=$1
+    # 敏感服务必须落到专用选择器；不能用 jq 之外的东西解析，保持与运行时一致。
+    jq -e '
+      (.outbounds // []) as $outbounds
+      | ([$outbounds[] | select(.type == "selector") | .tag] | unique) as $selectors
+      | (.route.rules // []) as $rules
+      | (["ai", "f1tv"] | all(. as $selector |
+          ($selectors | index($selector)) != null
+          and ([ $rules[] | select(
+                ($selector == "ai" and (.rule_set | tostring | test("^ai-(openai|claude|gemini|copilot)$")))
+                or ($selector == "f1tv" and ((.rule_set == "f1tv") or (.rule_set == ["f1tv"])))
+              ) ] | length) >= 1
+          and ([ $rules[] | select(
+                ($selector == "ai" and (.rule_set | tostring | test("^ai-(openai|claude|gemini|copilot)$")))
+                or ($selector == "f1tv" and ((.rule_set == "f1tv") or (.rule_set == ["f1tv"])))
+              ) | .outbound ] | all(. == $selector))
+        ))
+    ' "$file" >/dev/null 2>&1 || fail "敏感服务（AI/F1TV）必须路由到专用选择器，未替换"
+}
+
 # MODE=adaptive 是正常模式；MODE=ipv4 是旧 IPv4 兼容模式：只暂存自适应配置，不覆盖当前生效文件
 MODE=adaptive
 [ -r "$MODE_FILE" ] && . "$MODE_FILE"
@@ -120,6 +141,9 @@ grep -q '"default_interface_address"' "$TMP" || fail "配置里没有 default_in
 
 # 闸 6：语法。sing-box 自己说能加载才算数（还能顺带挡住端口/字段改错）
 "$SING_BOX" check -c "$TMP" || fail "sing-box check 未通过"
+
+# 闸 6b：敏感服务不能静默直连或回退到通用代理组
+validate_sensitive_routes "$TMP"
 
 # 闸 7：/etc/sing-box 下只能有 config.json 一个 *.json。服务单元是 `sing-box -C /etc/sing-box`，
 # 会把目录里所有 *.json 合并加载 —— 多放一份就会 "duplicate inbound tag: tun-in" 起不来

@@ -15,6 +15,9 @@ if [ -r "$CFG" ]; then
     . "$CFG"
 fi
 WEBHOOK_URL="${ALERT_WEBHOOK_URL:-}"
+KIND="${SBC_ALERT_KIND:-unit}"
+KEY="${SBC_ALERT_KEY:-$UNIT}"
+MSG="${SBC_ALERT_MESSAGE:-}"
 
 RESULT=$(systemctl show "$UNIT" -p Result --value 2>/dev/null || true)
 EXIT_CODE=$(systemctl show "$UNIT" -p ExecMainStatus --value 2>/dev/null || true)
@@ -23,7 +26,10 @@ DETAIL=$(journalctl -u "$UNIT" -n 30 --no-pager -o cat 2>/dev/null \
     | sed -E 's#https?://[^ ]*/api/file/[^ ]*#<订阅接口已隐藏>#g; s#(token|Token|TOKEN)=[^ &"]*#\1=<已隐藏>#g' \
     | tail -n 10 | tr '\n' ' ' | cut -c1-800)
 
-LINE="SBC_ALERT unit=$UNIT result=${RESULT:-unknown} exit=${EXIT_CODE:-?} time=$WHEN detail=$DETAIL"
+if [ -n "$MSG" ]; then
+    DETAIL="$MSG ${DETAIL}"
+fi
+LINE="SBC_ALERT kind=$KIND key=$KEY unit=$UNIT result=${RESULT:-unknown} exit=${EXIT_CODE:-?} time=$WHEN detail=$DETAIL"
 logger -t sbc-alert -- "$LINE"
 echo "$LINE"
 
@@ -35,12 +41,14 @@ fi
 host=$(hostname 2>/dev/null || echo ali)
 payload=$(jq -nc \
     --arg host "$host" \
+    --arg kind "$KIND" \
+    --arg key "$KEY" \
     --arg unit "$UNIT" \
     --arg result "${RESULT:-unknown}" \
     --arg exit_code "${EXIT_CODE:-}" \
     --arg time "$WHEN" \
     --arg detail "$DETAIL" \
-    '{host: $host, unit: $unit, result: $result, exit: $exit_code, time: $time, detail: $detail}' 2>/dev/null) || payload=""
+    '{host: $host, kind: $kind, key: $key, unit: $unit, result: $result, exit: $exit_code, time: $time, detail: $detail}' 2>/dev/null) || payload=""
 if [ -z "$payload" ]; then
     echo "[WARN] 构造告警 JSON 失败（缺 jq？），已写入 journal" >&2
     exit 0

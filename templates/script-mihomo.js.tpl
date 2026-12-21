@@ -2,6 +2,7 @@
 // 用途：Sub-Store「文件 → 脚本操作」（mihomoConfig 文件，接在「从订阅添加节点」之后）。
 const REGIONS = __REGIONS_JSON__;
 const REGION_EXCLUDE = __REGION_EXCLUDE__;
+const URLTEST = __URLTEST_JSON__;
 
 __GROUPING_SRC__
 
@@ -13,6 +14,8 @@ function main(config) {
     regions: REGIONS,
     style: 'mihomo',
     regionExclude: REGION_EXCLUDE,
+    urlTest: URLTEST,
+    aiGroup: true,
   });
 
   config['proxy-groups'] = defs.map((d) => {

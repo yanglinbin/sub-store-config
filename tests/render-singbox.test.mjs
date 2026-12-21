@@ -84,8 +84,11 @@ test('route 规则与 order 一致', () => {
   assert.equal(routeRules.length, loadAll().order.length);
   assert.deepEqual(routeRules[0], { rule_set: 'overrides', action: 'route', outbound: 'proxies' });
   assert.deepEqual(routeRules[1], { rule_set: 'subscription', action: 'route', outbound: 'proxies' });
-  assert.deepEqual(routeRules[2], { rule_set: 'selfhost', action: 'route', outbound: 'direct' });
-  assert.deepEqual(routeRules[3], { rule_set: 'private', action: 'route', outbound: 'direct' });
+  assert.deepEqual(routeRules[2], { rule_set: 'ai-openai', action: 'route', outbound: 'ai' });
+  assert.deepEqual(routeRules[3], { rule_set: 'ai-claude', action: 'route', outbound: 'ai' });
+  assert.deepEqual(routeRules[4], { rule_set: 'ai-gemini', action: 'route', outbound: 'ai' });
+  assert.deepEqual(routeRules[5], { rule_set: 'ai-copilot', action: 'route', outbound: 'ai' });
+  assert.deepEqual(routeRules[6], { rule_set: 'ai-cn', action: 'route', outbound: 'direct' });
   // proxy 在 direct 之前：靠顺序而非域名例外清单解决 *.cn 误判
   const idxProxy = routeRules.findIndex((r) => r.rule_set === 'proxy');
   const idxDirect = routeRules.findIndex((r) => r.rule_set === 'direct');

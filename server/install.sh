@@ -14,8 +14,8 @@ HERE=$(cd "$(dirname "$0")" && pwd) || { echo "[FAIL] 无法定位脚本目录" 
 BIN=/usr/local/bin
 UNIT_DIR=/etc/systemd/system
 
-SCRIPTS="sbc-update.sh sbc-switch.sh sbc-sync-dist.sh sbc-backup.sh sbc-alert.sh"
-UNITS="sbc-update.service sbc-update.timer sbc-sync-dist.service sbc-sync-dist.timer sbc-backup.service sbc-backup.timer sbc-alert@.service"
+SCRIPTS="sbc-update.sh sbc-switch.sh sbc-sync-dist.sh sbc-backup.sh sbc-alert.sh sbc-monitor.sh"
+UNITS="sbc-update.service sbc-update.timer sbc-sync-dist.service sbc-sync-dist.timer sbc-backup.service sbc-backup.timer sbc-alert@.service sbc-monitor.service sbc-monitor.timer"
 
 die() {
     echo "[FAIL] $*" >&2
@@ -58,7 +58,7 @@ for u in $UNITS; do
 done
 
 systemctl daemon-reload || die "systemctl daemon-reload 失败"
-systemctl enable --now sbc-update.timer sbc-sync-dist.timer sbc-backup.timer \
+systemctl enable --now sbc-update.timer sbc-sync-dist.timer sbc-backup.timer sbc-monitor.timer \
     || die "systemctl enable --now 失败（看 journalctl -xe）"
 
 cat <<EOF
@@ -67,6 +67,7 @@ cat <<EOF
   sbc-sync-dist.timer  每天 04:40  同步 dist → /data/nginx/html/sbc
   sbc-update.timer     每天 05:00  拉配置 → /etc/sing-box/config.json → 重启 sing-box
   sbc-backup.timer     每天 04:20  备份 Sub-Store 数据 → /var/backups/sbc
+  sbc-monitor.timer    每 5 分钟  只读检查节点组/同步新鲜度/异常退出
   定时任务失败会写入 journal（journalctl -t sbc-alert），配了 /etc/default/sbc-alert 的
   ALERT_WEBHOOK_URL 还会推送告警。
 

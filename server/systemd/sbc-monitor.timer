@@ -1,0 +1,12 @@
+[Unit]
+Description=每 5 分钟做一次轻量健康检查
+Documentation=https://github.com/yanglinbin/sub-store-config/blob/main/server/README.md
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+RandomizedDelaySec=30
+Unit=sbc-monitor.service
+
+[Install]
+WantedBy=timers.target

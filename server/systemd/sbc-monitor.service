@@ -1,0 +1,10 @@
+[Unit]
+Description=只读检查 sing-box 健康、同步新鲜度与异常退出
+Documentation=https://github.com/yanglinbin/sub-store-config/blob/main/server/README.md
+After=network-online.target sing-box.service
+Wants=network-online.target sing-box.service
+OnFailure=sbc-alert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sbc-monitor.sh

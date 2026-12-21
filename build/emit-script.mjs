@@ -26,6 +26,7 @@ export async function emitScripts({ regionsPath = 'config/regions.yaml', outDir,
   // 地区组排除正则（「下载专用」这类低倍率节点不进 url-test 组，但仍留在 proxies 里可手选）
   const filterCfg = parse(readFileSync(resolve(rootDir, 'config/node-filter.yaml'), 'utf8'));
   const regionExclude = filterCfg.region_exclude_regex || '';
+  const urlTest = parse(readFileSync(resolve(rootDir, 'config/urltest.yaml'), 'utf8'));
 
   for (const name of ['singbox', 'mihomo']) {
     const tpl = readFileSync(resolve(rootDir, `templates/script-${name}.js.tpl`), 'utf8');
@@ -33,6 +34,7 @@ export async function emitScripts({ regionsPath = 'config/regions.yaml', outDir,
     const code = tpl
       .replace('__REGIONS_JSON__', () => regionsJson)
       .replace('__REGION_EXCLUDE__', () => JSON.stringify(regionExclude))
+      .replace('__URLTEST_JSON__', () => JSON.stringify(urlTest))
       .replace('__GROUPING_SRC__', () => src);
     if (code.includes('export ') || code.includes('import ')) {
       throw new Error(`${name} 脚本产物仍含 import/export，Sub-Store 无法直接执行`);

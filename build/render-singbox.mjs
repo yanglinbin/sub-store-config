@@ -122,6 +122,8 @@ export function buildDnsRules({ order, modules }) {
       rules.push(...directDnsRules(ruleSet));
       return;
     }
+    // AI 组与 proxies/f1tv 一样由出口侧解析，避免本地 DNS 污染；选择器切到 DIRECT 只改出口，
+    // 不改 DNS 类别（与 f1tv 一致）。
     rules.push({
       rule_set: [ruleSet],
       query_type: ['A', 'AAAA'],

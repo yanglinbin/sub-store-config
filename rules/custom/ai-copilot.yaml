@@ -1,0 +1,7 @@
+# GitHub Copilot / Microsoft Copilot 的专用域名。
+# 不扩大 `microsoft.com` / `github.com` 整类，避免把普通 Microsoft/GitHub 流量塞进 AI 组。
+domain_suffix:
+  - copilot.microsoft.com
+  - githubcopilot.com
+  - copilot-stg.com
+  - api.githubcopilot.com
