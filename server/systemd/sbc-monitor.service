@@ -7,4 +7,6 @@ OnFailure=sbc-alert@%n.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=120
+MemoryMax=256M
 ExecStart=/usr/local/bin/sbc-monitor.sh

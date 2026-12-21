@@ -150,3 +150,14 @@ sudo npm run probe:adaptive
   `DIRECT` 只在成员末位供手动选择。
 - 静态默认回退 ≠ 运行时故障切换：地区 url-test 失败时，`ai` 不会自动换到下一个国家；
   地区组内部仍按 180s/80ms 在同地区节点间测速。
+
+## 10. 监控误报修正（2026-12-21 18:10）
+
+- 现象：台湾/日本/美国/新加坡在 18:10 报“结果过期”，18:40 冷却后再次报；DNS 同时报 3/9 失败。
+- 原因：`idle_timeout=900` 会在组内无新连接时停止 ticker，旧 history 过期并不等于节点故障；
+  旧监控直接把过期当故障。DNS 告警则来自探测请求/上游抖动，而不是预期 AAAA 空答。
+- 修正：过期组先通过只读 `clash_api /group/<name>/delay` 主动复核；成功视为空闲，连续 2 次失败才告警。
+  DNS 每个样本连续 2 次失败才告警，空 AAAA 不算失败。同轮多组异常合并为一条 webhook。
+- 该结论来自 18:10–18:44 的脱敏日志与 18:43 的实时 `/proxies`/DNS 复核；18:41 前的 DNS ERROR
+  主要是 `anywhere.spider.ecs.aliyuncs.com`（阿里内部域名）与 webhook 主机 `hooks.orca.dev` 的超时，
+  不是四类 AI 域名或 AAAA 空答。

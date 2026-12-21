@@ -2,7 +2,7 @@
 # 轻量健康监控：只读 sing-box clash_api 与本地文件，不重启、不改配置、不直接 POST。
 #
 # 指标（每项都可独立用环境变量关闭/调阈值）：
-#   - 延迟/失败率：urltest 当前节点为空或探测结果不新鲜
+#   - 延迟/失败率：urltest 当前节点为空；结果过期时先主动复核，不把“空闲停止”直接当故障
 #   - 节点组健康：每个 urltest 的可用/总成员数
 #   - 同步新鲜度：/var/lib/sbc-update/config.adaptive.json 的 mtime
 #   - 异常退出：sing-box systemd 单元 inactive 或 NRestarts 增长
@@ -25,6 +25,11 @@ ALERT="${SBC_ALERT:-/usr/local/bin/sbc-alert.sh}"
 COOLDOWN="${SBC_MONITOR_COOLDOWN:-1800}"
 MAX_NODE_AGE="${SBC_MONITOR_MAX_NODE_AGE:-900}"
 MAX_SYNC_AGE="${SBC_MONITOR_MAX_SYNC_AGE:-172800}"
+PROBE_TIMEOUT_MS="${SBC_MONITOR_PROBE_TIMEOUT_MS:-6000}"
+PROBE_MIN_INTERVAL="${SBC_MONITOR_PROBE_MIN_INTERVAL:-900}"
+PROBE_FAILURES="${SBC_MONITOR_PROBE_FAILURES:-2}"
+DNS_SAMPLES="${SBC_MONITOR_DNS_SAMPLES:-2}"
+DNS_TIMEOUT_MS="${SBC_MONITOR_DNS_TIMEOUT_MS:-3000}"
 CURL="${SBC_CURL:-curl}"
 JQ="${SBC_JQ:-jq}"
 SYSTEMCTL="${SBC_SYSTEMCTL:-systemctl}"
@@ -36,7 +41,18 @@ case "${1:-}" in
     --simulate) SIMULATE=1 ;;
 esac
 
-now=$(date +%s)
+now=${SBC_MONITOR_NOW:-$(date +%s)}
+
+to_epoch() {
+    value=$1
+    if date -d "$value" +%s >/dev/null 2>&1; then
+        date -d "$value" +%s
+    elif date -j -f '%Y-%m-%dT%H:%M:%S' "${value%%.*}" +%s >/dev/null 2>&1; then
+        date -j -f '%Y-%m-%dT%H:%M:%S' "${value%%.*}" +%s
+    else
+        echo "$now"
+    fi
+}
 
 http_get() {
     "$CURL" -fsS --max-time 4 "$1" 2>/dev/null || true
@@ -63,8 +79,12 @@ alert() {
     mv -f "$tmp" "$STATE" 2>/dev/null || true
     chmod 600 "$STATE" 2>/dev/null || true
     if [ -x "$ALERT" ]; then
-        SBC_ALERT_KIND="monitor" SBC_ALERT_KEY="$key" SBC_ALERT_MESSAGE="$message" \
-            "$ALERT" "sbc-monitor:$key" >/dev/null 2>&1 || true
+        if [ -n "${ALERT_BATCH_FILE:-}" ]; then
+            printf '%s\t%s\n' "$key" "$message" >>"$ALERT_BATCH_FILE"
+        else
+            SBC_ALERT_KIND="monitor" SBC_ALERT_KEY="$key" SBC_ALERT_MESSAGE="$message" \
+                "$ALERT" "sbc-monitor:$key" >/dev/null 2>&1 || true
+        fi
     else
         echo "[WARN] 找不到 ${ALERT}，仅记录 ${key}: ${message}" >&2
     fi
@@ -79,6 +99,20 @@ recover() {
     "$JQ" --arg k "$key" --argjson t "$now" '.[$k] |= (.active=false) + {recovered: $t}' "$STATE" >"$tmp" 2>/dev/null || return
     mv -f "$tmp" "$STATE" 2>/dev/null || true
     echo "[OK] $key 已恢复"
+}
+
+flush_alerts() {
+    [ -n "${ALERT_BATCH_FILE:-}" ] || return 0
+    [ -s "$ALERT_BATCH_FILE" ] || return 0
+    keys=$(cut -f1 "$ALERT_BATCH_FILE" | paste -sd, -)
+    messages=$(cut -f2- "$ALERT_BATCH_FILE" | paste -sd ';' -)
+    if [ -x "$ALERT" ]; then
+        # 一次 webhook，带所有 key；仍由 sbc-alert 统一脱敏和投递。
+        SBC_ALERT_KIND="monitor" SBC_ALERT_KEY="batch:${keys}" \
+            SBC_ALERT_MESSAGE="监控告警 keys=${keys} details=${messages}" \
+            "$ALERT" "sbc-monitor:batch" >/dev/null 2>&1 || true
+    fi
+    : >"$ALERT_BATCH_FILE"
 }
 
 check_control_plane() {
@@ -101,7 +135,7 @@ check_groups() {
             *) alert "ai-selector" "ai 选择器出现非预期出口：${ai_selected}" ;;
         esac
     fi
-    printf '%s' "$body" | "$JQ" -r '
+    rows=$(printf '%s' "$body" | "$JQ" -r '
       .proxies as $p
       | $p | to_entries[]
       | select(.value.type == "URLTest")
@@ -113,29 +147,89 @@ check_groups() {
           (.value.history[-1].time // "")
         ]
       | @tsv
-    ' 2>/dev/null |
+    ' 2>/dev/null)
+    group_problems=""
     while IFS="$(printf '\t')" read -r name now_node total healthy last; do
         [ -n "$name" ] || continue
         if [ -z "$now_node" ]; then
-            alert "group:$name" "urltest $name 没有可用当前节点（成员 $total）"
+            group_problems="$group_problems ${name}:无当前节点"
             continue
         fi
-        recover "group:$name"
-        if [ "${healthy:-0}" -eq 0 ]; then
-            alert "group-health:$name" "urltest $name 没有带探测结果的可用成员（${healthy}/${total}）"
+        if [ -z "$last" ]; then
+            group_problems="$group_problems ${name}:无探测结果"
         else
-            recover "group-health:$name"
-        fi
-        if [ -n "$last" ]; then
-            ts=$(date -d "$last" +%s 2>/dev/null || echo "$now")
+            ts=$(to_epoch "$last")
             age=$((now - ts))
             if [ "$age" -gt "$MAX_NODE_AGE" ]; then
-                alert "group-age:$name" "urltest $name 的探测结果已 ${age}s 未更新"
-            else
-                recover "group-age:$name"
+                # 过期不等于故障：先通过 clash_api 的只读 urltest 接口主动复核。
+                # 结果成功说明只是空闲停止探测；失败才进入真实故障告警。
+                probe_last=$("$JQ" -r --arg k "probe:$name" '.[$k].last // 0' "$STATE" 2>/dev/null || echo 0)
+                probe_ok=$("$JQ" -r --arg k "probe:$name" '.[$k].ok // false' "$STATE" 2>/dev/null || echo false)
+                probe_failures=$("$JQ" -r --arg k "probe:$name" '.[$k].failures // 0' "$STATE" 2>/dev/null || echo 0)
+                if [ "${probe_last:-0}" = 0 ] || [ $((now - probe_last)) -ge "$PROBE_MIN_INTERVAL" ]; then
+                    encoded=$("$JQ" -rn --arg v "$name" '$v|@uri')
+                    probe=$("$CURL" -fsS --max-time $((PROBE_TIMEOUT_MS / 1000 + 2)) \
+                        "$API/group/${encoded}/delay?timeout=${PROBE_TIMEOUT_MS}&url=http%3A%2F%2Fconnectivitycheck.gstatic.com%2Fgenerate_204" \
+                        2>/dev/null || true)
+                    if printf '%s' "$probe" | "$JQ" -e 'type=="object" and ([.[] | numbers] | length > 0)' >/dev/null 2>&1; then
+                        probe_ok=true
+                        probe_failures=0
+                    else
+                        probe_ok=false
+                        probe_failures=$((probe_failures + 1))
+                    fi
+                    if [ "$DRY_RUN" = 0 ]; then
+                        tmp="$STATE.tmp"
+                        "$JQ" --arg k "probe:$name" --argjson t "$now" --argjson ok "$probe_ok" --argjson f "$probe_failures" \
+                            '.[$k] = {last:$t, ok:$ok, failures:$f}' "$STATE" >"$tmp" 2>/dev/null \
+                            && mv -f "$tmp" "$STATE" 2>/dev/null || true
+                    fi
+                fi
+                if [ "$probe_ok" != true ] && [ "${probe_failures:-0}" -ge "$PROBE_FAILURES" ]; then
+                    group_problems="$group_problems ${name}:连续主动复核失败"
+                elif [ "$probe_ok" = true ] && [ "${healthy:-0}" -eq 0 ]; then
+                    group_problems="$group_problems ${name}:无探测结果"
+                fi
             fi
         fi
-    done
+    done <<EOF
+$rows
+EOF
+    if [ -n "$group_problems" ]; then
+        alert "groups" "urltest 异常：${group_problems# }"
+    else
+        recover_group_alerts
+    fi
+}
+
+recover_group_alerts() {
+    [ "$DRY_RUN" = 1 ] && return
+    active=$("$JQ" -r '
+      [to_entries[]
+       | select(.value.active == true)
+       | select(.key == "groups"
+         or .key == "group"
+         or .key == "group-age"
+         or (.key | startswith("group:"))
+         or (.key | startswith("group-health:"))
+         or (.key | startswith("group-age:")))]
+      | length
+    ' "$STATE" 2>/dev/null || echo 0)
+    [ "${active:-0}" -eq 0 ] && return
+    tmp="$STATE.tmp"
+    "$JQ" --argjson t "$now" '
+      to_entries
+      | map(if (.key == "groups"
+          or .key == "group"
+          or .key == "group-age"
+          or (.key | startswith("group:"))
+          or (.key | startswith("group-health:"))
+          or (.key | startswith("group-age:")))
+        then .value |= (.active=false) + {recovered:$t}
+        else . end)
+      | from_entries
+    ' "$STATE" >"$tmp" 2>/dev/null && mv -f "$tmp" "$STATE" 2>/dev/null || true
+    echo "[OK] group alerts 已恢复"
 }
 
 check_unit() {
@@ -191,26 +285,33 @@ check_ipv6() {
 }
 
 check_dns() {
-    # DNS 冷/热质量：用 clash_api 的 /dns/query 对固定样本做少量重复查询。
-    # 只统计 HTTP 成功与耗时，不解析具体 IP；失败率超阈值才告警，避免单次抖动。
+    # DNS 冷/热质量：固定样本做少量重复查询。空 AAAA 是当前纯 IPv4 策略的预期结果，
+    # 不是失败；只有 HTTP/解析失败才计入，并要求连续两次复核失败才告警。
     [ "${SBC_MONITOR_DNS:-1}" = 1 ] || return
-    failures=0
-    total=0
+    dns_failed=""
     for pair in "www.google.com A" "mmbiz.qpic.cn A" "github.com A"; do
         set -- $pair
+        failed=0
         i=0
-        while [ "$i" -lt 3 ]; do
+        while [ "$i" -lt "$DNS_SAMPLES" ]; do
             i=$((i + 1))
-            total=$((total + 1))
-            body=$(http_get "$API/dns/query?name=$1&type=$2")
+            body=$("$CURL" -fsS --max-time $((DNS_TIMEOUT_MS / 1000 + 1)) \
+                "$API/dns/query?name=$1&type=$2" 2>/dev/null || true)
             case "$body" in
-                *'"Status"'*) ;;
-                *) failures=$((failures + 1)) ;;
+                *'"Status"'*)
+                    if printf '%s' "$body" | "$JQ" -e '.Status == 0 or .Status == 3' >/dev/null 2>&1; then
+                        failed=0
+                        break
+                    fi
+                    failed=$((failed + 1))
+                    ;;
+                *) failed=$((failed + 1)) ;;
             esac
         done
+        [ "$failed" -ge "$DNS_SAMPLES" ] && dns_failed="$dns_failed $1/$2"
     done
-    if [ "$failures" -gt 0 ]; then
-        alert "dns" "DNS 查询失败 ${failures}/${total}（样本 3 域名 × 3 次）"
+    if [ -n "$dns_failed" ]; then
+        alert "dns" "DNS 查询连续失败：${dns_failed# }"
     else
         recover "dns"
     fi
@@ -255,9 +356,14 @@ if [ "$DRY_RUN" = 0 ]; then
 fi
 
 check_control_plane || exit 0
+if [ "$DRY_RUN" = 0 ]; then
+    ALERT_BATCH_FILE="$(mktemp "${TMPDIR:-/tmp}/sbc-monitor-alerts.XXXXXX")" || exit 1
+    trap 'rm -f "$ALERT_BATCH_FILE"' EXIT INT TERM
+fi
 check_groups
 check_unit
 check_sync
 check_ipv6
 check_dns
+flush_alerts
 echo "[OK] sbc-monitor 完成"
