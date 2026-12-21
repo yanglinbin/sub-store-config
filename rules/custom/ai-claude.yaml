@@ -1,0 +1,16 @@
+# Anthropic / Claude 官方域名。`chatbotclaude.com` 等第三方站点故意不收。
+domain_suffix:
+  - anthropic.com
+  - anthropic.auth0.com
+  - claude.ai
+  - claude.com
+  - claude.app
+  - claude.dev
+  - claude.new
+  - claude.site
+  - claudeacademy.com
+  - claudemcpclient.com
+  - claudemcpcontent.com
+  - claudepages.dev
+  - claudestudio.com
+  - claudeusercontent.com

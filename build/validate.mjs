@@ -7,7 +7,16 @@ import { parse } from 'yaml';
 
 const execFileAsync = promisify(execFile);
 
-const TARGET_OF_MIHOMO = { REJECT: 'reject', direct: 'direct', proxies: 'proxies', f1tv: 'f1tv', ai: 'ai' };
+const TARGET_OF_MIHOMO = {
+  REJECT: 'reject',
+  direct: 'direct',
+  proxies: 'proxies',
+  f1tv: 'f1tv',
+  'ai-openai': 'ai-openai',
+  'ai-claude': 'ai-claude',
+  'ai-gemini': 'ai-gemini',
+  'ai-copilot': 'ai-copilot',
+};
 
 /** url 扩展名 → 必需的 format：客户端按 format 解析内容，配错就是启动期报错或空规则 */
 const SINGBOX_FORMAT_OF_EXT = { '.srs': 'binary', '.json': 'source' };
@@ -104,7 +113,10 @@ export function checkSingboxReferences(config) {
   }
   // 敏感服务只能落到专用选择器，不能自动跨区、静默直连或走通用代理组。
   const sensitive = new Map([
-    ['ai', 'ai'],
+    ['ai-openai', 'ai-openai'],
+    ['ai-claude', 'ai-claude'],
+    ['ai-gemini', 'ai-gemini'],
+    ['ai-copilot', 'ai-copilot'],
     ['f1tv', 'f1tv'],
   ]);
   for (const [i, rule] of (config.route?.rules ?? []).entries()) {
@@ -338,7 +350,7 @@ export function checkOrderInvariants(order, modules) {
   }
   for (const entry of order) {
     if (
-      (entry.target === 'ai' || entry.target === 'f1tv') &&
+      (['ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot', 'f1tv'].includes(entry.target)) &&
       entry.allow_cross_region_fallback === true
     ) {
       problems.push(`${entry.module} 是敏感服务（${entry.target}），禁止自动跨区回退`);

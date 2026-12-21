@@ -39,7 +39,10 @@
   "outbounds": [
     { "type": "selector", "tag": "proxies", "outbounds": ["DIRECT"], "default": "DIRECT", "interrupt_exist_connections": true },
     { "type": "selector", "tag": "f1tv", "outbounds": ["DIRECT"], "interrupt_exist_connections": true },
-    { "type": "selector", "tag": "ai", "outbounds": ["DIRECT"], "interrupt_exist_connections": true },
+    { "type": "selector", "tag": "ai-openai", "outbounds": ["DIRECT"], "interrupt_exist_connections": true },
+    { "type": "selector", "tag": "ai-claude", "outbounds": ["DIRECT"], "interrupt_exist_connections": true },
+    { "type": "selector", "tag": "ai-gemini", "outbounds": ["DIRECT"], "interrupt_exist_connections": true },
+    { "type": "selector", "tag": "ai-copilot", "outbounds": ["DIRECT"], "interrupt_exist_connections": true },
     { "type": "selector", "tag": "direct", "outbounds": ["DIRECT"], "interrupt_exist_connections": true },
     { "type": "selector", "tag": "final", "outbounds": ["DIRECT", "proxies"], "default": "DIRECT", "interrupt_exist_connections": true },
     { "type": "direct", "tag": "DIRECT" }

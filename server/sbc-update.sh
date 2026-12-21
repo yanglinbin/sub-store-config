@@ -85,7 +85,7 @@ validate_sensitive_routes() {
       (.outbounds // []) as $outbounds
       | ([$outbounds[] | select(.type == "selector") | .tag] | unique) as $selectors
       | (.route.rules // []) as $rules
-      | (["ai", "f1tv"] | all(. as $m |
+      | (["ai-openai", "ai-claude", "ai-gemini", "ai-copilot", "f1tv"] | all(. as $m |
           ([ $rules[] | select((.rule_set == $m) or (.rule_set == [$m])) ] | length) == 1
           and ([ $rules[] | select((.rule_set == $m) or (.rule_set == [$m])) | .outbound ] | first) == $m
           and ($selectors | index($m)) != null

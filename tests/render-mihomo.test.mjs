@@ -40,7 +40,11 @@ test('rules 顺序 = order.yaml 顺序，且以 MATCH,final 兜底', () => {
   assert.deepEqual(c.rules, [
     'RULE-SET,overrides,proxies',
     'RULE-SET,subscription,proxies',
-    'RULE-SET,ai,ai',
+    'RULE-SET,ai-openai,ai-openai',
+    'RULE-SET,ai-claude,ai-claude',
+    'RULE-SET,ai-gemini,ai-gemini',
+    'RULE-SET,ai-copilot,ai-copilot',
+    'RULE-SET,ai-cn,direct',
     'RULE-SET,selfhost,direct',
     'RULE-SET,private,direct',
     'RULE-SET,f1tv,f1tv',
@@ -71,8 +75,17 @@ test('安全与解析相关全局项', () => {
   assert.ok(!('proxy-providers' in c), 'proxy-providers 是死键');
 });
 
-test('fallback 骨架包含五个组且非空', () => {
+test('fallback 骨架包含八个组且非空', () => {
   const c = render();
-  assert.deepEqual(c['proxy-groups'].map((g) => g.name), ['proxies', 'f1tv', 'ai', 'direct', 'final']);
+  assert.deepEqual(c['proxy-groups'].map((g) => g.name), [
+    'proxies',
+    'f1tv',
+    'ai-openai',
+    'ai-claude',
+    'ai-gemini',
+    'ai-copilot',
+    'direct',
+    'final',
+  ]);
   assert.ok(c['proxy-groups'].every((g) => g.proxies.length >= 1));
 });

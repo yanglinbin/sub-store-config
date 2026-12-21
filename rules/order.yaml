@@ -12,23 +12,27 @@
 #      把它加进 rules/custom/overrides.yaml（排在最前，压过一切）。
 - { module: overrides,        target: proxies }   # 1 手动覆盖（发现该代理却没代理的域名）
 - { module: subscription,      target: proxies }   # 2 机场面板/订阅域名（上游误判为直连，必须最先）
-- { module: ai,                target: ai, allow_cross_region_fallback: false } # 3 境外 AI 服务独立选择组（默认美国/日本；禁止自动跨区）
-- { module: selfhost,          target: direct }    # 4 自有域名（yilabao.top）直连
-- { module: private,           target: direct }    # 5 内网域名
-- { module: f1tv,              target: f1tv }      # 6
-- { module: microsoft,         target: direct }    # 7
-- { module: apple,             target: direct }    # 8
-- { module: icloud,            target: direct }    # 9
-- { module: steam,             target: direct }    # 10
-- { module: proxy-apps,        target: direct }    # 11 代理/隧道客户端直连（防回环；下载器不在此列）
-- { module: google,            target: proxies }   # 12 Google 大陆可连域名 → 代理
-- { module: gfw,               target: proxies }   # 13
-- { module: direct-pinned,     target: direct }    # 14 direct∩proxy 的重复项 → 直连
-- { module: proxy,             target: proxies }   # 15 其余海外域名（必须在 direct 之前）
-- { module: direct,            target: direct }    # 16 CN 域名（兜底）
+- { module: ai-openai,        target: ai-openai, allow_cross_region_fallback: false } # 3 境外 AI 独立组
+- { module: ai-claude,        target: ai-claude, allow_cross_region_fallback: false } # 4
+- { module: ai-gemini,        target: ai-gemini, allow_cross_region_fallback: false } # 5
+- { module: ai-copilot,       target: ai-copilot, allow_cross_region_fallback: false } # 6
+- { module: ai-cn,            target: direct }    # 7 国内 AI API：按实际域名直连
+- { module: selfhost,          target: direct }    # 8 自有域名（yilabao.top）直连
+- { module: private,           target: direct }    # 9 内网域名
+- { module: f1tv,              target: f1tv }      # 10
+- { module: microsoft,         target: direct }    # 11
+- { module: apple,             target: direct }    # 12
+- { module: icloud,            target: direct }    # 13
+- { module: steam,             target: direct }    # 14
+- { module: proxy-apps,        target: direct }    # 15 代理/隧道客户端直连（防回环；下载器不在此列）
+- { module: google,            target: proxies }   # 16 Google 大陆可连域名 → 代理
+- { module: gfw,               target: proxies }   # 17
+- { module: direct-pinned,     target: direct }    # 18 direct∩proxy 的重复项 → 直连
+- { module: proxy,             target: proxies }   # 19 其余海外域名（必须在 direct 之前）
+- { module: direct,            target: direct }    # 20 CN 域名（兜底）
 # ↓ 此处会自动插入 sing-box 的 {action: resolve, server: local-dns}
-- { module: selfhost-ip,       target: direct }    # 17 自有服务器 IPv6 段（moonlight/Sunshine 这类纯 IP 流量）
-- { module: lancidr,           target: direct }    # 18 内网 IP
-- { module: cncidr,            target: direct }    # 19 CN IP
-- { module: telegramcidr,      target: proxies }   # 20
+- { module: selfhost-ip,       target: direct }    # 21 自有服务器 IPv6 段（moonlight/Sunshine 这类纯 IP 流量）
+- { module: lancidr,           target: direct }    # 22 内网 IP
+- { module: cncidr,            target: direct }    # 23 CN IP
+- { module: telegramcidr,      target: proxies }   # 24
 # 未命中 → final（默认 DIRECT）

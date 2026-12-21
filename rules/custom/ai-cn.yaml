@@ -1,0 +1,11 @@
+# 国内 AI API：按实际域名直连，避免走境外 AI 选择组。
+# 只列 API/控制面主机，不用 `deepseek.com` 等整域，防止把未确认的共享域一起直连。
+domain:
+  - api.deepseek.com
+  - api.moonshot.cn
+  - dashscope.aliyuncs.com
+  - open.bigmodel.cn
+  - qianfan.baidubce.com
+  - ark.cn-beijing.volces.com
+  - api.minimax.chat
+  - api.baichuan-ai.com

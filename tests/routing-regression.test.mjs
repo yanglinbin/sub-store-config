@@ -13,42 +13,52 @@ const mihomo = parse(renderMihomo({ ...loadAll(), baseUrl: 'https://base/dist' }
 const fetcher = createFetcher({ cacheDir: '.cache' });
 
 test('AI 模块只收官方精确后缀，不把第三方/国内同名字段收进来', async () => {
-  const { entries } = await buildRuleSet('ai', modules.ai);
+  const { entries } = await buildRuleSet('ai-openai', modules['ai-openai']);
   const values = entries.map((e) => `${e.type}:${e.value}`);
-  for (const value of [
-    'DOMAIN-SUFFIX:openai.com',
-    'DOMAIN-SUFFIX:claude.ai',
-    'DOMAIN-SUFFIX:anthropic.com',
-    'DOMAIN-SUFFIX:copilot.microsoft.com',
-    'DOMAIN:gemini.google.com',
-  ]) {
+  for (const value of ['DOMAIN-SUFFIX:openai.com', 'DOMAIN-SUFFIX:chatgpt.com']) {
     assert.ok(values.includes(value), value);
   }
-  for (const bad of ['openai-hub.com', 'openai.wf', 'gemini-galaxy.com', 'gemini.com', 'google.com']) {
+  for (const bad of ['openai-hub.com', 'openai.wf', 'openailab.com']) {
     assert.equal(values.some((v) => v.endsWith(`:${bad}`)), false, bad);
   }
+  const claude = (await buildRuleSet('ai-claude', modules['ai-claude'])).entries.map((e) => e.value);
+  assert.ok(claude.includes('claude.ai'));
+  assert.ok(claude.includes('anthropic.com'));
+  const gemini = (await buildRuleSet('ai-gemini', modules['ai-gemini'])).entries;
+  assert.ok(gemini.some((e) => e.type === 'DOMAIN' && e.value === 'gemini.google.com'));
+  assert.equal(gemini.some((e) => e.value === 'gemini.com' || e.value === 'google.com'), false);
+  const copilot = (await buildRuleSet('ai-copilot', modules['ai-copilot'])).entries.map((e) => e.value);
+  assert.ok(copilot.includes('copilot.microsoft.com'));
+  assert.equal(copilot.includes('microsoft.com'), false);
 });
 
-test('AI 组按美国 → 日本 → 其他地区 → proxies → DIRECT 排序，默认美国', () => {
-  const ai = cfg.outbounds.find((o) => o.tag === 'ai');
-  assert.ok(ai, '模板必须包含 ai 选择器');
-  assert.equal(ai.type, 'selector');
-  assert.equal(ai.default, undefined, '模板骨架没有 default；脚本运行时按地区组生成默认');
-  const aiRule = cfg.route.rules.find((r) => r.rule_set === 'ai');
-  assert.deepEqual(aiRule, { rule_set: 'ai', action: 'route', outbound: 'ai' });
-  const aiDns = cfg.dns.rules.find((r) => r.rule_set?.[0] === 'ai');
-  assert.deepEqual(aiDns, {
-    rule_set: ['ai'],
-    query_type: ['A', 'AAAA'],
-    action: 'route',
-    server: 'fakeip',
-  });
+test('四个 AI 组独立存在，模板骨架默认 DIRECT，路由与 DNS 都指向专用组', () => {
+  for (const name of ['ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot']) {
+    const ai = cfg.outbounds.find((o) => o.tag === name);
+    assert.ok(ai, `模板必须包含 ${name} 选择器`);
+    assert.equal(ai.type, 'selector');
+    assert.equal(ai.default, undefined, '模板骨架没有 default；脚本运行时按地区组生成默认');
+    const aiRule = cfg.route.rules.find((r) => r.rule_set === name);
+    assert.deepEqual(aiRule, { rule_set: name, action: 'route', outbound: name });
+    const aiDns = cfg.dns.rules.find((r) => r.rule_set?.[0] === name);
+    assert.deepEqual(aiDns, {
+      rule_set: [name],
+      query_type: ['A', 'AAAA'],
+      action: 'route',
+      server: 'fakeip',
+    });
+  }
+  const cn = cfg.route.rules.find((r) => r.rule_set === 'ai-cn');
+  assert.deepEqual(cn, { rule_set: 'ai-cn', action: 'route', outbound: 'direct' });
 });
 
 test('mihomo 与 sing-box 的 AI 规则目标一致', () => {
-  const mihomoAi = mihomo.rules.find((r) => r.startsWith('RULE-SET,ai,'));
-  assert.equal(mihomoAi, 'RULE-SET,ai,ai');
-  assert.ok(mihomo['proxy-groups'].some((g) => g.name === 'ai'));
+  for (const name of ['ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot']) {
+    const mihomoAi = mihomo.rules.find((r) => r.startsWith(`RULE-SET,${name},`));
+    assert.equal(mihomoAi, `RULE-SET,${name},${name}`);
+    assert.ok(mihomo['proxy-groups'].some((g) => g.name === name));
+  }
+  assert.ok(mihomo.rules.includes('RULE-SET,ai-cn,direct'));
 });
 
 test('GitHub/Telegram/Steam/F1TV 的代表性出口保持明确', async () => {
@@ -66,7 +76,9 @@ test('GitHub/Telegram/Steam/F1TV 的代表性出口保持明确', async () => {
 
 test('AI 规则在 Microsoft/Google 之前，避免共享域名被宽泛规则抢先', () => {
   const idx = (module) => order.findIndex((e) => e.module === module);
-  assert.ok(idx('ai') < idx('microsoft'));
-  assert.ok(idx('ai') < idx('google'));
-  assert.ok(idx('ai') < idx('gfw'));
+  for (const name of ['ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot', 'ai-cn']) {
+    assert.ok(idx(name) < idx('microsoft'));
+    assert.ok(idx(name) < idx('google'));
+    assert.ok(idx(name) < idx('gfw'));
+  }
 });

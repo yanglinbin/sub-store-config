@@ -115,9 +115,9 @@ const defs = buildGroupDefs({
   style: 'singbox',
   regionExclude: REGION_EXCLUDE,
   urlTest: URLTEST,
-  aiGroup: true,
+  aiGroups: ['ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot'],
 });
-const groupTags = ['proxies', 'direct', 'f1tv', 'final', 'ai'];
+const groupTags = ['proxies', 'direct', 'f1tv', 'final', 'ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot'];
 
 const regionOutbounds = defs
   .filter((d) => d.type === 'urltest')
@@ -145,7 +145,7 @@ const selectOutbounds = defs
     return out;
   });
 
-// 顺序 = 客户端显示顺序：节点 → 五个 select（proxies/f1tv/ai/direct/final）→ 地区组 → 其余静态 outbound
+// 顺序 = 客户端显示顺序：节点 → select（proxies/f1tv/AI 四组/direct/final）→ 地区组 → 其余静态 outbound
 config.outbounds = [
   ...nodes,
   ...selectOutbounds,

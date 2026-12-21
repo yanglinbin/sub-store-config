@@ -6,8 +6,9 @@ import { parseCidr } from './cidr.mjs';
 const BEHAVIORS = new Set(['domain', 'ipcidr', 'classical']);
 const KINDS = new Set(['built', 'remote']);
 const UPSTREAMS = new Set(['geoip']);
-const TARGETS = new Set(['reject', 'direct', 'proxies', 'f1tv', 'ai']);
-const SENSITIVE_TARGETS = new Set(['f1tv', 'ai']);
+const AI_TARGETS = ['ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot'];
+const TARGETS = new Set(['reject', 'direct', 'proxies', 'f1tv', ...AI_TARGETS]);
+const SENSITIVE_TARGETS = new Set(['f1tv', ...AI_TARGETS]);
 
 function readYaml(path) {
   const text = readFileSync(path, 'utf8');
@@ -172,7 +173,7 @@ export function loadOrder(path, { modules } = {}) {
     }
     if (!TARGETS.has(item.target)) {
       throw new Error(
-        `order[${i}].target 非法: ${item.target}（只允许 reject/direct/proxies/f1tv/ai）`,
+        `order[${i}].target 非法: ${item.target}（只允许 reject/direct/proxies/f1tv/${AI_TARGETS.join('/')}）`,
       );
     }
     if (seen.has(item.module)) {

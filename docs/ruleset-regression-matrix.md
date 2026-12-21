@@ -39,11 +39,12 @@
 | `f1.com` | `proxy -> proxies` | `proxy -> proxies` | `proxy -> fakeip` | `proxies` | 是否并入 F1TV 属偏好，未擅自扩展 |
 | `openai.com` | `gfw -> proxies` | `gfw -> proxies` | `gfw -> fakeip` | `proxies` | AI 服务现有代理覆盖保持 |
 | `gemini.google.com` | `gfw -> proxies` | `gfw -> proxies` | `gfw -> fakeip` | `proxies` | AI 服务现有代理覆盖保持 |
-| `api.openai.com` | `gfw -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | 独立 AI 选择组；仍优先美国/日本 |
-| `claude.ai` | `gfw -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | 官方 Claude 后缀；不含第三方 `chatbotclaude` 猜测 |
-| `copilot.microsoft.com` | `overrides -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | Copilot 独立组；Microsoft 主范围不变 |
-| `githubcopilot.com` | `gfw -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | Copilot 专用域名 |
-| `gemini.google.com` | `gfw -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | 具体主机精确匹配，不扩 `google.com` |
+| `api.openai.com` | `gfw -> proxies` | `ai-openai -> ai-openai` | `ai-openai -> fakeip` | `ai-openai`（默认美国） | OpenAI 独立选择组；仍优先美国/日本 |
+| `claude.ai` | `gfw -> proxies` | `ai-claude -> ai-claude` | `ai-claude -> fakeip` | `ai-claude`（默认美国） | 官方 Claude 后缀；不含第三方 `chatbotclaude` 猜测 |
+| `copilot.microsoft.com` | `overrides -> proxies` | `ai-copilot -> ai-copilot` | `ai-copilot -> fakeip` | `ai-copilot`（默认美国） | Copilot 独立组；Microsoft 主范围不变 |
+| `githubcopilot.com` | `gfw -> proxies` | `ai-copilot -> ai-copilot` | `ai-copilot -> fakeip` | `ai-copilot`（默认美国） | Copilot 专用域名 |
+| `gemini.google.com` | `gfw -> proxies` | `ai-gemini -> ai-gemini` | `ai-gemini -> fakeip` | `ai-gemini`（默认美国） | 具体主机精确匹配，不扩 `google.com` |
+| `api.deepseek.com` | `final -> final` | `ai-cn -> direct` | `ai-cn -> local-dns` | `direct` | 国内 AI API 按实际域名直连 |
 | `openai-hub.com` | `direct -> direct` | `direct -> direct` | `direct -> local-dns` | `direct` | 反例：第三方域名不得进 AI 组 |
 | `gemini-galaxy.com` | `direct -> direct` | `direct -> direct` | `direct -> local-dns` | `direct` | 反例：不得按 `gemini` 关键词误收 |
 | `github.com` | `gfw -> proxies` | `gfw -> proxies` | `gfw -> fakeip` | `proxies` | GitHub 主站保持代理，不进 AI 组 |
@@ -60,14 +61,14 @@
 
 > `lancidr` 扣除 FakeIP 地址池后，未命中域名规则的 FakeIP 流量仍可能落到 `final=DIRECT` 默认兜底。本次只修正地址空间归属，避免把合成地址当作局域网直连，不宣称已消除真实流量泄漏。
 
-> AI 组的“默认美国”是运行时脚本根据节点组生成的；模板骨架只有 `ai` 选择器，不含地区成员。
+> AI 组的“默认美国”是运行时脚本根据节点组生成的；模板骨架只有四个 AI 选择器，不含地区成员。
 > 没有美国组时退到日本，再退到 `proxies`，最后 `DIRECT`；手动选择始终保留。
 
 ## 故障切换与敏感服务边界
 
-- 地区 url-test 的成员只来自**同一地区**；`f1tv`/`ai` 的自动默认只在首选地区组内切换。
+- 地区 url-test 的成员只来自**同一地区**；`f1tv`/四个 AI 组的自动默认只在首选地区组内切换。
   成员列表里的 `proxies`/`DIRECT` 是手动兜底，不是自动跨区或静默直连。
-- `ai`/`f1tv` 在 `order.yaml` 中禁止 `allow_cross_region_fallback: true`；构建校验、dist 校验、
+- 四个 AI 组与 `f1tv` 在 `order.yaml` 中禁止 `allow_cross_region_fallback: true`；构建校验、dist 校验、
   `sbc-update` 与 `sbc-switch` 都会检查它们各自路由到专用选择器，发现被改成 `DIRECT`/`proxies`
   时拒绝替换并保留旧配置。
 - 规则冲突检测新增：AI/F1TV 的 route 目标必须等于模块名；`cache_file.enabled` 必须为 true，

@@ -57,9 +57,21 @@ proxy:
 overrides:          # 日常使用中「该代理却没走代理」的域名：手动清单，排在最前压过一切
   behavior: domain
   custom: rules/custom/overrides.yaml
-ai:                 # 境外 AI 服务：OpenAI/Claude/Gemini/Copilot 共用组，但只收官方后缀
+ai-openai:          # 境外 AI：OpenAI 官方域名
   behavior: domain
-  custom: rules/custom/ai.yaml
+  custom: rules/custom/ai-openai.yaml
+ai-claude:          # 境外 AI：Anthropic/Claude 官方域名
+  behavior: domain
+  custom: rules/custom/ai-claude.yaml
+ai-gemini:          # 境外 AI：Gemini 具体主机（不用 google.com 整类）
+  behavior: domain
+  custom: rules/custom/ai-gemini.yaml
+ai-copilot:         # 境外 AI：Copilot 专用域名
+  behavior: domain
+  custom: rules/custom/ai-copilot.yaml
+ai-cn:              # 国内 AI API：实际域名直连
+  behavior: domain
+  custom: rules/custom/ai-cn.yaml
 subscription:       # 机场面板/订阅域名：上游 direct.txt 误判为直连，这里改判 proxies
   behavior: domain
   custom: rules/custom/subscription.yaml
