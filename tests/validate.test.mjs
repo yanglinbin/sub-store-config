@@ -4,7 +4,9 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
-import { validateDist, checkSingboxReferences } from '../build/validate.mjs';
+import { validateDist, checkSingboxReferences, checkAdaptiveInvariants } from '../build/validate.mjs';
+import { loadAll } from '../build/load.mjs';
+import { renderSingbox } from '../build/render-singbox.mjs';
 
 /**
  * 造一份最小 dist。两端模板都要有 rule_set / rule-providers，
@@ -129,4 +131,25 @@ test('显式交叉检查 sing-box 的 route/DNS/outbound 引用', () => {
   assert.ok(problems.some((p) => p.includes('dns.rules[0].rule_set')));
   assert.ok(problems.some((p) => p.includes('dns.rules[0].server')));
   assert.ok(problems.some((p) => p.includes('dns.final')));
+});
+
+test('自适应双栈不变量：真实模板通过；删探针/改链路本地/去掉 disable_cache 都会报错', () => {
+  const cfg = JSON.parse(renderSingbox({ ...loadAll(), baseUrl: 'x' }));
+  assert.deepEqual(checkAdaptiveInvariants(cfg), []);
+
+  const noProbe = structuredClone(cfg);
+  noProbe.dns.servers = noProbe.dns.servers.filter((s) => s.tag !== 'v6-probe');
+  assert.ok(checkAdaptiveInvariants(noProbe).some((p) => p.includes('缺少 v6-probe')));
+
+  const linkLocal = structuredClone(cfg);
+  linkLocal.dns.rules[1].rules[1].default_interface_address = ['fe80::/10'];
+  assert.ok(checkAdaptiveInvariants(linkLocal).some((p) => p.includes('2000::/3')));
+
+  const cached = structuredClone(cfg);
+  cached.dns.rules[2].disable_cache = false;
+  assert.ok(checkAdaptiveInvariants(cached).some((p) => p.includes('disable_cache')));
+
+  const proxiedProbe = structuredClone(cfg);
+  proxiedProbe.dns.servers.find((s) => s.tag === 'v6-probe').detour = 'proxies';
+  assert.ok(checkAdaptiveInvariants(proxiedProbe).some((p) => p.includes('不能 detour')));
 });

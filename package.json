@@ -9,7 +9,8 @@
     "build": "node build/build.mjs",
     "test": "node --test \"tests/**/*.test.mjs\"",
     "validate": "node build/validate.mjs",
-    "probe": "node build/probe.mjs"
+    "probe": "node build/probe.mjs",
+    "probe:adaptive": "node build/probe-adaptive.mjs"
   },
   "keywords": [],
   "author": "",

@@ -13,6 +13,18 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/build.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'config/**'
+      - 'rules/**'
+      - 'templates/**'
+      - 'lib/**'
+      - 'build/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/build.yml'
   schedule:
     - cron: '0 4 * * *' # 每天 04:00 UTC 拉上游重建
   workflow_dispatch:
@@ -21,7 +33,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -74,8 +86,12 @@ jobs:
       - name: 运行时冒烟（sing-box 真跑本地 rule-set + mihomo -t 校验脚本产物）
         run: npm run probe
 
+      - name: 自适应双栈隔离运行探测（Linux network namespace）
+        run: sudo env "PATH=$PATH" npm run probe:adaptive
+
 
       - name: 把 dist 推到 dist 分支（单 commit，强制覆盖）
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -90,7 +106,7 @@ jobs:
       - name: 远端 rule-set 下载冒烟（发布后）
         # 用自托管基址（vars.RULES_BASE_URL）时，这些文件要等服务器 sbc-sync-dist.timer 同步后才有，
         # 此刻必然 404；该场景由服务器侧 sbc-sync-dist.sh 的 sanity 检查负责
-        if: ${{ vars.RULES_BASE_URL == '' }}
+        if: ${{ github.event_name != 'pull_request' && vars.RULES_BASE_URL == '' }}
         continue-on-error: true   # jsDelivr 分支缓存可能还没刷新，失败不阻塞发布
         env:
           PROBE_REMOTE: '1'

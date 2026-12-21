@@ -35,6 +35,15 @@ test('route 规则与 order 一致', () => {
   assert.deepEqual(c.route.rules[0], { action: 'sniff' });
   assert.deepEqual(c.route.rules[1], { action: 'hijack-dns', protocol: 'dns' });
   assert.deepEqual(c.route.rules[2], {
+    type: 'logical',
+    mode: 'and',
+    rules: [
+      { ip_version: 6 },
+      { default_interface_address: ['2000::/3'], invert: true },
+    ],
+    action: 'reject',
+  });
+  assert.deepEqual(c.route.rules[3], {
     domain_suffix: [
       'time.windows.com',
       'time.apple.com',
@@ -48,10 +57,23 @@ test('route 规则与 order 一致', () => {
     action: 'route',
     outbound: 'direct',
   });
-  assert.deepEqual(c.route.rules[2].domain_suffix, c.dns.rules[1].domain_suffix);
+  assert.deepEqual(
+    c.route.rules[3].domain_suffix,
+    c.dns.rules.find((r) => r.domain_suffix?.includes('time.windows.com')).domain_suffix,
+  );
   // 第一条 ipcidr 模块前必须自动插入 resolve，否则目标是 fakeip，geoip 规则永不命中
   const idxResolve = c.route.rules.findIndex((r) => r.action === 'resolve');
   const idxFirstIp = c.route.rules.findIndex((r) => r.rule_set === 'lancidr');
+  // resolve 之后还要再拦一次解析出来的 IPv6 地址
+  assert.deepEqual(c.route.rules[idxResolve + 1], {
+    type: 'logical',
+    mode: 'and',
+    rules: [
+      { ip_cidr: ['::/0'] },
+      { default_interface_address: ['2000::/3'], invert: true },
+    ],
+    action: 'reject',
+  });
   // 所有域名类规则必须都在 resolve 之前（否则每条连接都要强制解析）
   for (const tag of ['google', 'gfw', 'direct', 'proxy']) {
     assert.ok(c.route.rules.findIndex((r) => r.rule_set === tag) < idxResolve, tag + ' 应在 resolve 之前');
@@ -72,7 +94,11 @@ test('route 规则与 order 一致', () => {
   const idxPinned = routeRules.findIndex((r) => r.rule_set === 'direct-pinned');
   assert.ok(idxPinned > -1 && idxPinned < idxProxy);
   assert.ok(routeRules.findIndex((r) => r.rule_set === 'direct-pinned') < idxResolve);
-  assert.equal(c.route.rules.filter((r) => r.action === 'reject').length, 0, '广告拦截已按用户要求删除');
+  assert.equal(
+    c.route.rules.filter((r) => r.action === 'reject').length,
+    2,
+    '只允许两条自适应 IPv6 兜底 reject，不含广告拦截',
+  );
   assert.deepEqual(
     routeRules.find((r) => r.rule_set === 'gfw'),
     { rule_set: 'gfw', action: 'route', outbound: 'proxies' },
@@ -100,10 +126,65 @@ test('1.14 约束：显式 http client、无 independent_cache、无 AAAA reject
   assert.equal(c.route.default_http_client, 'direct-download');
   assert.ok(Array.isArray(c.http_clients) && c.http_clients.length === 1);
   assert.ok(!('independent_cache' in c.dns));
-  assert.ok(!JSON.stringify(c.dns.rules).includes('"reject"'));
+  assert.ok(!JSON.stringify(c.dns.rules).includes('"reject"'), 'DNS 空答不能用 reject');
   // NTP 白名单要用后缀，不能是 domain_keyword ["time","ntp"]（会误伤 timesofindia 之类）
   assert.ok(!JSON.stringify(c.dns.rules).includes('"domain_keyword"'));
   assert.equal(c.experimental.cache_file.store_dns, true);
+  assert.equal(c.dns.strategy, 'prefer_ipv4');
+});
+
+test('自适应 AAAA 门：无公网 IPv6 空答；有地址时先做只走 IPv6 的真实连通性探针', () => {
+  const c = render();
+  const rules = c.dns.rules;
+  // 内网域名保留本地优先，不因公网无 v6 被误伤
+  assert.deepEqual(rules[0], {
+    domain_suffix: ['.lan', '.local', '.direct', '.localhost'],
+    action: 'route',
+    server: 'local-dns',
+  });
+  assert.deepEqual(rules[1], {
+    type: 'logical',
+    mode: 'and',
+    rules: [
+      { query_type: ['AAAA'] },
+      { default_interface_address: ['2000::/3'], invert: true },
+    ],
+    action: 'predefined',
+    rcode: 'NOERROR',
+  });
+  assert.deepEqual(rules[2], {
+    type: 'logical',
+    mode: 'and',
+    rules: [
+      { query_type: ['AAAA'] },
+      { default_interface_address: ['2000::/3'] },
+    ],
+    action: 'evaluate',
+    server: 'v6-probe',
+    tag: 'v6-answer',
+    timeout: '1s',
+    disable_cache: true,
+  });
+  assert.deepEqual(rules[3], {
+    type: 'logical',
+    mode: 'and',
+    rules: [
+      { query_type: ['AAAA'] },
+      { match_response: 'v6-answer', query_type: ['AAAA'], invert: true },
+    ],
+    action: 'predefined',
+    rcode: 'NOERROR',
+  });
+  // 链路本地 fe80::/10、ULA fc00::/7（含 TUN 的 fdfe::/16）都不能算公网 IPv6
+  const seen = JSON.stringify(rules);
+  const prefixes = [...seen.matchAll(/"default_interface_address":\["([^"]+)"\]/g)].map((m) => m[1]);
+  assert.ok(prefixes.length >= 2);
+  assert.ok(prefixes.every((cidr) => cidr === '2000::/3'));
+  const probe = c.dns.servers.find((s) => s.tag === 'v6-probe');
+  assert.equal(probe.type, 'https');
+  assert.equal(probe.server, 'dns.alidns.com');
+  assert.equal(probe.detour, undefined, '探针必须直连，不能绕代理');
+  assert.deepEqual(probe.domain_resolver, { server: 'local-dns', strategy: 'ipv6_only' });
   assert.equal(c.dns.strategy, 'prefer_ipv4');
 });
 
@@ -158,19 +239,17 @@ test('DNS 域名分派跟随 route，代理模块不会越过后面的 direct �
     previous = index;
   }
 
-  // 排在首个 direct 前的代理例外仍保留 A+AAAA fakeip。
-  for (const module of ['overrides', 'subscription']) {
+  // 所有代理域名模块都走 A+AAAA fakeip；无可用 IPv6 时由最前面的自适应门拦截。
+  for (const module of ['overrides', 'subscription', 'gfw', 'proxy', 'google']) {
     const list = find(module);
     assert.equal(list.length, 1);
     assert.deepEqual(list[0].query_type, ['A', 'AAAA']);
     assert.equal(list[0].server, 'fakeip');
   }
 
-  // 普通代理模块只把 A 交 fakeip，并在原位置明确清空 AAAA，不能让后面的 direct 接管。
   const gfw = find('gfw');
   assert.deepEqual(gfw, [
-    { rule_set: ['gfw'], query_type: ['A'], action: 'route', server: 'fakeip' },
-    { rule_set: ['gfw'], query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
+    { rule_set: ['gfw'], query_type: ['A', 'AAAA'], action: 'route', server: 'fakeip' },
   ]);
   const gfwIndex = rules.indexOf(gfw[0]);
   const directPinnedIndex = rules.findIndex((r) => r.rule_set?.[0] === 'direct-pinned');
@@ -192,8 +271,10 @@ test('DNS 域名分派跟随 route，代理模块不会越过后面的 direct �
   assert.ok(rules.some((r) => r.rule_set?.includes('f1tv-dns')), 'F1TV 应有独立 DNS 视图');
   assert.equal(rules.some((r) => r.rule_set?.includes('proxy-apps')), false, '纯进程规则不能进入 DNS');
 
-  // 非 A/AAAA（TXT/SRV 等）不能被本地 DNS 回答，但也不该跨洋去问
-  const rest = rules.find((r) => r.invert === true);
+  // 非 A/AAAA（TXT/SRV 等）走本地 DNS，不跨洋去问
+  const rest = rules.find(
+    (r) => !r.rule_set && Array.isArray(r.query_type) && r.query_type.join(',') === 'A,AAAA' && r.invert === true,
+  );
   assert.deepEqual(rest, { query_type: ['A', 'AAAA'], invert: true, action: 'route', server: 'local-dns' });
   assert.equal(c.dns.final, 'local-dns');
   assert.equal(c.dns.strategy, 'prefer_ipv4');
@@ -210,7 +291,7 @@ test('DNS 域名分派保留关键命中：代理 .cn 走 fakeip，direct-pinned
   for (const module of ['proxy', 'google', 'gfw']) {
     const rule = first(module);
     assert.equal(rule.server, 'fakeip', `${module} 的 A 必须先于 direct 的裸 cn 通配`);
-    assert.deepEqual(rule.query_type, ['A']);
+    assert.deepEqual(rule.query_type, ['A', 'AAAA']);
   }
   for (const module of ['direct-pinned', 'direct', 'microsoft-dns', 'steam-dns']) {
     const rule = first(module);
@@ -225,17 +306,9 @@ test('DNS 域名分派保留关键命中：代理 .cn 走 fakeip，direct-pinned
   assert.equal(rules.some((r) => r.rule_set?.includes('proxy-apps')), false, '进程规则不能进入 DNS');
 });
 
-test('DNS 未命中域名的 AAAA 与 HTTPS/SVCB 空回答，直连域名仍先走本地真实解析', () => {
+test('DNS 未命中域名的 HTTPS/SVCB 空回答，直连域名仍先走本地真实解析', () => {
   const c = render();
   const rules = c.dns.rules;
-  const aaaa = rules.find(
-    (r) =>
-      !r.rule_set &&
-      Array.isArray(r.query_type) &&
-      r.query_type.length === 1 &&
-      r.query_type[0] === 'AAAA',
-  );
-  assert.deepEqual(aaaa, { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' });
   const https = rules.find(
     (r) => !r.rule_set && Array.isArray(r.query_type) && r.query_type.includes('SVCB'),
   );
@@ -243,7 +316,6 @@ test('DNS 未命中域名的 AAAA 与 HTTPS/SVCB 空回答，直连域名仍先�
   // 必须用 predefined(NOERROR)，不能用 reject：reject 默认回 REFUSED，且 50 次/30s 后退化成 drop
   assert.ok(!JSON.stringify(rules).includes('"reject"'), 'reject 会 REFUSED/丢包，不能用');
   const direct = rules.findIndex((r) => r.rule_set?.[0] === 'direct' && r.action === 'evaluate');
-  assert.ok(direct >= 0 && direct < rules.indexOf(aaaa), '直连域名必须保留真实 AAAA');
   assert.ok(direct < rules.indexOf(https), '直连域名的 HTTPS/SVCB 仍由本地解析');
   assert.equal('query_type' in rules[direct], false, '直连 DNS 规则不限制查询类型');
 });
@@ -252,7 +324,13 @@ test('DNS 未命中域名：本地 + 境外两路并发 evaluate + race 抢先�
   const c = render();
   const rules = c.dns.rules;
   // 只看“未命中任何域名表”那三条匿名 evaluate（不带 rule_set 的尾部）
-  const tail = rules.filter((r) => !r.rule_set && !r.domain_suffix && r.action === 'evaluate');
+  const tail = rules.filter(
+    (r) =>
+      !r.rule_set &&
+      !r.domain_suffix &&
+      r.server !== 'v6-probe' &&
+      r.action === 'evaluate',
+  );
   const idxLocal = rules.indexOf(tail[0]);
   const idxRemote = rules.indexOf(tail.find((r) => r.server === 'remote-dns'));
   const idxRemote2 = rules.indexOf(tail.find((r) => r.server === 'remote-dns-2'));
@@ -283,8 +361,7 @@ test('F1TV 纯域名视图走代理 FakeIP 策略，且不受选择器当前值�
   const c = render();
   const f1 = c.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
   assert.deepEqual(f1, [
-    { rule_set: ['f1tv-dns'], query_type: ['A'], action: 'route', server: 'fakeip' },
-    { rule_set: ['f1tv-dns'], query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
+    { rule_set: ['f1tv-dns'], query_type: ['A', 'AAAA'], action: 'route', server: 'fakeip' },
   ]);
   const selector = c.outbounds.find((o) => o.tag === 'f1tv');
   assert.equal(selector.type, 'selector');
@@ -316,19 +393,19 @@ test('http_clients 不能 detour 到空 direct outbound（运行时才会报错�
   );
 });
 
-test('直连域名（selfhost）的 DNS 规则必须排在「AAAA 一律清空」之前', () => {
+test('直连域名（selfhost）保留全部查询类型，且排在 HTTPS/SVCB 空答之前', () => {
   const rules = buildDnsRules(loadAll());
   const iSelfhost = rules.findIndex((r) => r.rule_set?.[0] === 'selfhost');
-  const iAaaa = rules.findIndex(
+  const iHttps = rules.findIndex(
     (r) =>
       !r.rule_set &&
       r.action === 'predefined' &&
       r.rcode === 'NOERROR' &&
-      r.query_type?.length === 1 &&
-      r.query_type[0] === 'AAAA',
+      r.query_type?.includes('SVCB'),
   );
   assert.ok(iSelfhost >= 0, 'selfhost 应出现在 DNS 规则里');
-  assert.ok(iAaaa > iSelfhost, `selfhost(${iSelfhost}) 必须在 AAAA 清空(${iAaaa}) 之前`);
+  assert.ok(iHttps > iSelfhost, `selfhost(${iSelfhost}) 必须在 HTTPS/SVCB 清空(${iHttps}) 之前`);
+  assert.equal('query_type' in rules[iSelfhost], false);
 });
 
 test('selfhost-ip（自有服务器 IPv6 段）是 ipcidr 模块且排在 lancidr 之前', () => {

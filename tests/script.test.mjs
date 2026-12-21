@@ -310,7 +310,7 @@ test('ipv4=1 时只保留 IPv4：tun 去 v6 地址、fakeip 去 inet6_range、st
   assert.equal(out.dns.servers[0].server, '223.5.5.5');
 });
 
-test('ipv4=1 时发往 fakeip 的 AAAA 改为明确空答，双栈规则保持不变', async () => {
+test('ipv4=1 旧入口：顶部统一 AAAA 空答，fakeip 只留 A；默认路径保持模板原样', async () => {
   const tpl = JSON.parse(template);
   tpl.dns = {
     servers: [
@@ -345,11 +345,9 @@ test('ipv4=1 时发往 fakeip 的 AAAA 改为明确空答，双栈规则保持�
   assert.deepEqual(dual.dns.rules, tpl.dns.rules);
 
   const ipv4 = await script({ name: 'kitty', ipv4: '1' });
-  assert.deepEqual(ipv4.dns.rules.slice(0, 2), [
-    { rule_set: ['overrides'], query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
+  assert.deepEqual(ipv4.dns.rules, [
+    { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
     { rule_set: ['overrides'], query_type: ['A'], action: 'route', server: 'fakeip' },
-  ]);
-  assert.deepEqual(ipv4.dns.rules.slice(2), [
     { rule_set: ['selfhost'], action: 'evaluate', server: 'local-dns', timeout: '1s' },
     { rule_set: ['direct'], action: 'route', server: 'local-dns-2' },
     { rule_set: ['google'], query_type: ['A'], action: 'route', server: 'fakeip' },
@@ -363,7 +361,7 @@ test('ipv4=1 时发往 fakeip 的 AAAA 改为明确空答，双栈规则保持�
   );
 });
 
-test('真实模板经 ipv4=1 后没有 AAAA 再送往无 inet6_range 的 fakeip', async () => {
+test('真实模板：默认自适应规则原样保留；ipv4=1 旧入口彻底去 IPv6 且保留选择器/业务规则', async () => {
   const { renderSingbox } = await import('../build/render-singbox.mjs');
   const { loadAll } = await import('../build/load.mjs');
   const tpl = JSON.parse(renderSingbox({ ...loadAll(), baseUrl: 'https://base/dist' }));
@@ -386,12 +384,36 @@ test('真实模板经 ipv4=1 后没有 AAAA 再送往无 inet6_range 的 fakeip'
   const dual = await script({ name: 'kitty' });
   const dualFakeip = dual.dns.servers.find((s) => s.type === 'fakeip');
   assert.equal(dualFakeip.inet6_range, 'fc00::/18');
-  assert.ok(dual.dns.rules.some((r) => r.server === 'fakeip' && r.query_type?.includes('AAAA')));
+  assert.ok(dual.dns.servers.some((s) => s.tag === 'v6-probe'));
+  assert.equal(dual.dns.rules[1].rules[1].default_interface_address[0], '2000::/3');
+  assert.ok(dual.dns.rules.some((r) => r.action === 'evaluate' && r.server === 'v6-probe'));
+  assert.deepEqual(dual.inbounds[0].address, ['10.66.0.1/30', 'fdfe:dcba:9876::1/126']);
+  assert.equal(dual.route.rules.filter((r) => r.action === 'reject').length, 2);
+  assert.deepEqual(
+    dual.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag),
+    ['proxies', 'f1tv', 'direct', 'final'],
+  );
 
   const ipv4 = await script({ name: 'kitty', ipv4: '1' });
   const fakeip = ipv4.dns.servers.find((s) => s.type === 'fakeip');
   assert.equal('inet6_range' in fakeip, false);
+  assert.equal(ipv4.dns.servers.some((s) => s.tag === 'v6-probe'), false);
   assert.equal(ipv4.dns.strategy, 'ipv4_only');
+  assert.deepEqual(ipv4.inbounds[0].address, ['10.66.0.1/30']);
+  assert.deepEqual(ipv4.dns.rules[0], {
+    query_type: ['AAAA'],
+    action: 'predefined',
+    rcode: 'NOERROR',
+  });
+  assert.equal(
+    JSON.stringify(ipv4.dns.rules).includes('default_interface_address'),
+    false,
+    '强制 IPv4 不依赖运行时判断',
+  );
+  assert.equal(
+    ipv4.dns.rules.some((r) => r.match_response === 'v6-answer' || r.server === 'v6-probe'),
+    false,
+  );
   for (const rule of ipv4.dns.rules) {
     assert.equal(
       rule.server === 'fakeip' && rule.query_type?.includes('AAAA'),
@@ -399,17 +421,11 @@ test('真实模板经 ipv4=1 后没有 AAAA 再送往无 inet6_range 的 fakeip'
       `AAAA 不能送往无 inet6_range 的 fakeip: ${JSON.stringify(rule)}`,
     );
   }
-  const aaaa = ipv4.dns.rules.find(
-    (r) =>
-      r.rule_set?.[0] === 'overrides' &&
-      r.query_type?.length === 1 &&
-      r.query_type[0] === 'AAAA',
-  );
-  assert.deepEqual(aaaa, {
+  assert.deepEqual(ipv4.dns.rules.find((r) => r.rule_set?.[0] === 'overrides'), {
     rule_set: ['overrides'],
-    query_type: ['AAAA'],
-    action: 'predefined',
-    rcode: 'NOERROR',
+    query_type: ['A'],
+    action: 'route',
+    server: 'fakeip',
   });
   const selfhost = ipv4.dns.rules.find((r) => r.rule_set?.[0] === 'selfhost');
   assert.deepEqual(selfhost, {
@@ -418,20 +434,26 @@ test('真实模板经 ipv4=1 后没有 AAAA 再送往无 inet6_range 的 fakeip'
     server: 'local-dns',
     timeout: '1s',
   });
-  for (const [profile, config] of [
-    ['dual', dual],
-    ['ipv4', ipv4],
-  ]) {
-    const f1 = config.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
-    assert.deepEqual(
-      f1,
-      [
-        { rule_set: ['f1tv-dns'], query_type: ['A'], action: 'route', server: 'fakeip' },
-        { rule_set: ['f1tv-dns'], query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
-      ],
-      `${profile} 的 F1TV DNS 应保持 A→fakeip、AAAA 空答`,
-    );
-  }
+  assert.deepEqual(
+    ipv4.route.rules.filter((r) => r.action === 'reject'),
+    [
+      { ip_version: 6, action: 'reject' },
+      { ip_cidr: ['::/0'], action: 'reject' },
+    ],
+  );
+  assert.equal(JSON.stringify(ipv4.route.rules).includes('default_interface_address'), false);
+  assert.deepEqual(
+    ipv4.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag),
+    ['proxies', 'f1tv', 'direct', 'final'],
+  );
+  const ipv4F1 = ipv4.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
+  assert.deepEqual(ipv4F1, [
+    { rule_set: ['f1tv-dns'], query_type: ['A'], action: 'route', server: 'fakeip' },
+  ]);
+  const dualF1 = dual.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
+  assert.deepEqual(dualF1, [
+    { rule_set: ['f1tv-dns'], query_type: ['A', 'AAAA'], action: 'route', server: 'fakeip' },
+  ]);
 });
 
 test('剔除 sing-box 1.14 不认的 TLS 字段（certificate_sha256 / client_certificate_sha256）', async () => {

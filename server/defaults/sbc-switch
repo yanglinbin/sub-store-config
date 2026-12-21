@@ -1,7 +1,6 @@
 # 当前生效的 sing-box 配置模式（由 sbc-switch.sh 写入，sbc-update.sh 读取并沿用）
 #
-# dual = 双栈（/etc/sing-box/config.dual.json）
-# ipv4 = 整份只跑 IPv4（/etc/sing-box/config.ipv4.json）：tun 只留 v4 地址、
-#        fakeip 去掉 inet6_range、dns.strategy=ipv4_only
-# 服务器所在网络没有可用 IPv6 时用 ipv4，能省掉每条新连接一次不可达尝试。
-MODE=dual
+# adaptive = 自适应双栈（默认）：单份配置按运行时地址与 IPv6 连通性探针自动选择
+#            IPv4 / 双栈，网络切换后自动重新判断（/var/lib/sbc-update/config.adaptive.json）
+# ipv4     = 旧 IPv4 兼容入口，仅显式 sbc-switch.sh ipv4 时按需拉取，不参与每日下载
+MODE=adaptive
