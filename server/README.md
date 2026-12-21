@@ -52,6 +52,7 @@
 | 异常退出 | sing-box 单元 inactive；`NRestarts` 增长 | 单元 active 即恢复 |
 | IPv6 探测质量 | 默认接口有公网 IPv6 但配置缺 `v6-probe` | 补回探针即恢复 |
 | DNS 质量 | 固定样本 3 域名 × 3 次，任一 `/dns/query` 失败 | 全部成功即恢复 |
+| AI 选择器 | `ai` 当前出口不在允许的地区组/`proxies`/`DIRECT` 内 | 回到允许出口即恢复 |
 
 告警先写 `/var/lib/sbc-monitor/state.json`（600），同 key 30 分钟冷却；恢复时只清 active 标记。
 真正的外发仍走 `sbc-alert.sh` 的 `ALERT_WEBHOOK_URL`，monitor 不直接 POST。离线验证：

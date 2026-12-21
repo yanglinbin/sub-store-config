@@ -39,7 +39,7 @@ async function runSingbox(proxies, args = { name: 'kitty' }) {
   return JSON.parse(ctx.$content);
 }
 
-test('singbox 脚本注入节点、生成地区组与四个组', async () => {
+test('singbox 脚本注入节点、生成地区组与五个组', async () => {
   const cfg = await runSingbox([
     { type: 'vless', tag: '🇭🇰Hong Kong 03' },
     { type: 'vless', tag: '🇺🇸United States 01' },
@@ -55,20 +55,15 @@ test('singbox 脚本注入节点、生成地区组与四个组', async () => {
   assert.deepEqual(groupOrder, [
     'proxies',
     'f1tv',
-    'ai-openai',
-    'ai-claude',
-    'ai-gemini',
-    'ai-copilot',
+    'ai',
     'direct',
     'final',
     '香港',
     '美国',
   ]);
   assert.equal(byTag.proxies.default, '香港');
-  for (const name of ['ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot']) {
-    assert.equal(byTag[name].default, '美国');
-    assert.deepEqual(byTag[name].outbounds.slice(0, 3), ['美国', '香港', 'proxies']);
-  }
+  assert.equal(byTag.ai.default, '美国');
+  assert.deepEqual(byTag.ai.outbounds.slice(0, 3), ['美国', '香港', 'proxies']);
   assert.equal(byTag.direct.outbounds[0], 'DIRECT');
   assert.ok(byTag.proxies.outbounds.includes('🇭🇰Hong Kong 03'));
   assert.equal(byTag.final.outbounds[0], 'DIRECT');
@@ -192,6 +187,34 @@ test('sing-box 地区 urltest 使用 180s/80ms/15m，且默认不打断已有连
   assert.equal(hk.tolerance, 80);
   assert.equal(hk.idle_timeout, '900s');
   assert.equal(hk.interrupt_exist_connections, false);
+});
+
+test('AI selector 按美国→新加坡→日本选首个有节点的地区，缺组不产生悬空引用', async () => {
+  const cases = [
+    {
+      names: ['🇺🇸US 01', '🇸🇬SG 01', '🇯🇵JP 01'],
+      default: '美国',
+      priority: ['美国', '新加坡', '日本'],
+    },
+    { names: ['🇸🇬SG 01', '🇯🇵JP 01'], default: '新加坡', priority: ['新加坡', '日本'] },
+    { names: ['🇯🇵JP 01'], default: '日本', priority: ['日本'] },
+    { names: ['🇺🇸US 01'], default: '美国', priority: ['美国'] },
+    { names: ['🇭🇰HK 01'], default: 'proxies', priority: [] },
+  ];
+  for (const c of cases) {
+    const cfg = await runSingbox(c.names.map((tag) => ({ type: 'vless', tag })));
+    const byTag = Object.fromEntries(cfg.outbounds.map((o) => [o.tag, o]));
+    const ai = byTag.ai;
+    assert.equal(ai.default, c.default, c.names.join(','));
+    assert.deepEqual(ai.outbounds.slice(0, c.priority.length), c.priority);
+    assert.equal(ai.outbounds.includes('美国'), c.priority.includes('美国'));
+    assert.equal(ai.outbounds.includes('新加坡'), c.priority.includes('新加坡'));
+    assert.equal(ai.outbounds.includes('日本'), c.priority.includes('日本'));
+    assert.equal(ai.outbounds.at(-2), 'proxies');
+    assert.equal(ai.outbounds.at(-1), 'DIRECT');
+    const tags = new Set(cfg.outbounds.map((o) => o.tag));
+    for (const member of ai.outbounds) assert.ok(tags.has(member), `${member} 不应悬空`);
+  }
 });
 
 test('支持从组合订阅取节点（#type=col）', async () => {
@@ -415,7 +438,7 @@ test('真实模板：默认自适应规则原样保留；ipv4=1 旧入口彻底�
   assert.equal(dual.route.rules.filter((r) => r.action === 'reject').length, 2);
   assert.deepEqual(
     dual.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag),
-    ['proxies', 'f1tv', 'ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot', 'direct', 'final'],
+    ['proxies', 'f1tv', 'ai', 'direct', 'final'],
   );
 
   const ipv4 = await script({ name: 'kitty', ipv4: '1' });
@@ -468,7 +491,7 @@ test('真实模板：默认自适应规则原样保留；ipv4=1 旧入口彻底�
   assert.equal(JSON.stringify(ipv4.route.rules).includes('default_interface_address'), false);
   assert.deepEqual(
     ipv4.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag),
-    ['proxies', 'f1tv', 'ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot', 'direct', 'final'],
+    ['proxies', 'f1tv', 'ai', 'direct', 'final'],
   );
   const ipv4F1 = ipv4.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
   assert.deepEqual(ipv4F1, [

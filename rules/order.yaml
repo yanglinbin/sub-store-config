@@ -12,10 +12,10 @@
 #      把它加进 rules/custom/overrides.yaml（排在最前，压过一切）。
 - { module: overrides,        target: proxies }   # 1 手动覆盖（发现该代理却没代理的域名）
 - { module: subscription,      target: proxies }   # 2 机场面板/订阅域名（上游误判为直连，必须最先）
-- { module: ai-openai,        target: ai-openai, allow_cross_region_fallback: false } # 3 境外 AI 独立组
-- { module: ai-claude,        target: ai-claude, allow_cross_region_fallback: false } # 4
-- { module: ai-gemini,        target: ai-gemini, allow_cross_region_fallback: false } # 5
-- { module: ai-copilot,       target: ai-copilot, allow_cross_region_fallback: false } # 6
+- { module: ai-openai,        target: ai, allow_cross_region_fallback: false } # 3 境外 AI 共用 ai 选择器
+- { module: ai-claude,        target: ai, allow_cross_region_fallback: false } # 4
+- { module: ai-gemini,        target: ai, allow_cross_region_fallback: false } # 5
+- { module: ai-copilot,       target: ai, allow_cross_region_fallback: false } # 6
 - { module: ai-cn,            target: direct }    # 7 国内 AI API：按实际域名直连
 - { module: selfhost,          target: direct }    # 8 自有域名（yilabao.top）直连
 - { module: private,           target: direct }    # 9 内网域名

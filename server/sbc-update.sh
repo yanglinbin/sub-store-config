@@ -85,12 +85,18 @@ validate_sensitive_routes() {
       (.outbounds // []) as $outbounds
       | ([$outbounds[] | select(.type == "selector") | .tag] | unique) as $selectors
       | (.route.rules // []) as $rules
-      | (["ai-openai", "ai-claude", "ai-gemini", "ai-copilot", "f1tv"] | all(. as $m |
-          ([ $rules[] | select((.rule_set == $m) or (.rule_set == [$m])) ] | length) == 1
-          and ([ $rules[] | select((.rule_set == $m) or (.rule_set == [$m])) | .outbound ] | first) == $m
-          and ($selectors | index($m)) != null
+      | (["ai", "f1tv"] | all(. as $selector |
+          ($selectors | index($selector)) != null
+          and ([ $rules[] | select(
+                ($selector == "ai" and (.rule_set | tostring | test("^ai-(openai|claude|gemini|copilot)$")))
+                or ($selector == "f1tv" and ((.rule_set == "f1tv") or (.rule_set == ["f1tv"])))
+              ) ] | length) >= 1
+          and ([ $rules[] | select(
+                ($selector == "ai" and (.rule_set | tostring | test("^ai-(openai|claude|gemini|copilot)$")))
+                or ($selector == "f1tv" and ((.rule_set == "f1tv") or (.rule_set == ["f1tv"])))
+              ) | .outbound ] | all(. == $selector))
         ))
-    ' "$file" >/dev/null 2>&1 || fail "敏感服务（ai/f1tv）必须各自路由到专用选择器，未替换"
+    ' "$file" >/dev/null 2>&1 || fail "敏感服务（AI/F1TV）必须路由到专用选择器，未替换"
 }
 
 # MODE=adaptive 是正常模式；MODE=ipv4 是旧 IPv4 兼容模式：只暂存自适应配置，不覆盖当前生效文件

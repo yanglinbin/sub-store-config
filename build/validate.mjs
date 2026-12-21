@@ -12,10 +12,7 @@ const TARGET_OF_MIHOMO = {
   direct: 'direct',
   proxies: 'proxies',
   f1tv: 'f1tv',
-  'ai-openai': 'ai-openai',
-  'ai-claude': 'ai-claude',
-  'ai-gemini': 'ai-gemini',
-  'ai-copilot': 'ai-copilot',
+  ai: 'ai',
 };
 
 /** url 扩展名 → 必需的 format：客户端按 format 解析内容，配错就是启动期报错或空规则 */
@@ -112,11 +109,13 @@ export function checkSingboxReferences(config) {
     if (rule?.outbound && !outboundTags.has(rule.outbound)) missing(`route.rules[${i}].outbound`, rule.outbound);
   }
   // 敏感服务只能落到专用选择器，不能自动跨区、静默直连或走通用代理组。
+  // 四个 AI 服务模块共用一个 ai 选择器；仍要求每个模块都显式落到 ai，
+  // 不能静默 DIRECT/proxies。f1tv 继续独占自己的选择器。
   const sensitive = new Map([
-    ['ai-openai', 'ai-openai'],
-    ['ai-claude', 'ai-claude'],
-    ['ai-gemini', 'ai-gemini'],
-    ['ai-copilot', 'ai-copilot'],
+    ['ai-openai', 'ai'],
+    ['ai-claude', 'ai'],
+    ['ai-gemini', 'ai'],
+    ['ai-copilot', 'ai'],
     ['f1tv', 'f1tv'],
   ]);
   for (const [i, rule] of (config.route?.rules ?? []).entries()) {
@@ -350,7 +349,7 @@ export function checkOrderInvariants(order, modules) {
   }
   for (const entry of order) {
     if (
-      (['ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot', 'f1tv'].includes(entry.target)) &&
+      (['ai', 'f1tv'].includes(entry.target)) &&
       entry.allow_cross_region_fallback === true
     ) {
       problems.push(`${entry.module} 是敏感服务（${entry.target}），禁止自动跨区回退`);

@@ -316,7 +316,7 @@ async function main() {
   assert.equal(c.dns.servers.find((s) => s.tag === 'local-dns').detour, undefined);
   assert.deepEqual(
     c.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag),
-    ['proxies', 'f1tv', 'ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot', 'direct', 'final'],
+    ['proxies', 'f1tv', 'ai', 'direct', 'final'],
   );
   assert.ok(c.outbounds.some((o) => o.type === 'socks' && o.tag === '🇭🇰Hong Kong 03'));
   console.log('✔ 自适应配置结构：选择器/分组保留，节点解析直连 local-dns，无环路');
@@ -456,7 +456,7 @@ async function main() {
   assert.ok(lc.route.rules.some((r) => r.action === 'reject' && r.ip_version === 6));
   assert.deepEqual(
     lc.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag),
-    ['proxies', 'f1tv', 'ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot', 'direct', 'final'],
+    ['proxies', 'f1tv', 'ai', 'direct', 'final'],
   );
 
   client = new Client('legacy-ipv4', legacy.file);

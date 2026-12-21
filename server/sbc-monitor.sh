@@ -94,6 +94,13 @@ check_control_plane() {
 check_groups() {
     body=$(http_get "$API/proxies")
     [ -n "$body" ] || return 0
+    ai_selected=$(printf '%s' "$body" | "$JQ" -r '.proxies.ai.now // empty' 2>/dev/null || true)
+    if [ -n "$ai_selected" ]; then
+        case "$ai_selected" in
+            美国|新加坡|日本|香港|台湾|proxies|DIRECT) recover "ai-selector" ;;
+            *) alert "ai-selector" "ai 选择器出现非预期出口：${ai_selected}" ;;
+        esac
+    fi
     printf '%s' "$body" | "$JQ" -r '
       .proxies as $p
       | $p | to_entries[]

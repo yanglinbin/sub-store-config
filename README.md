@@ -5,7 +5,7 @@
 - 节点：只来自你的机场订阅，Sub-Store 负责过滤/去重/排序
 - sing-box：只维护**一份自适应双栈配置**；纯 IPv4 网络自动只跑 IPv4，正常双栈优先 IPv4 并保留可用 IPv6，IPv6 有地址无连通/切网时自动回退（旧 `singbox-ipv4` 链接保留为强制 IPv4 兼容入口）
 - 规则：唯一上游 `Loyalsoldier/clash-rules`，两端同源（`rules/order.yaml` + `rules/modules.yaml`）
-- 策略组：极简 `proxies` / `f1tv` / 四个 AI 独立组 / `direct` / `final` + 按地区自动生成的节点组
+- 策略组：极简 `proxies` / `f1tv` / `ai` / `direct` / `final` + 按地区自动生成的节点组
 - 产物：CI 构建后推 `dist` 分支，Sub-Store 直接引用
 
 设计文档：`docs/superpowers/specs/2026-10-23-substore-config-design.md`
@@ -262,7 +262,7 @@ table inet sing-box  +  ip mangle       ← ct status dnat → mark 0x233（端�
 |---|---|---|
 | `proxies` | 地区组 → 全部节点 → `DIRECT` | 第一个地区组 |
 | `f1tv` | `美国` → 其他地区组 → `proxies` → `DIRECT` | `美国` |
-| `ai-openai` / `ai-claude` / `ai-gemini` / `ai-copilot` | `美国` → `日本` → 其他地区组 → `proxies` → `DIRECT` | 各自默认 `美国`（无美国退日本） |
+| `ai` | `美国` → `新加坡` → `日本` → 其他地区组 → `proxies` → `DIRECT` | 美国→新加坡→日本中首个有节点的地区（全缺退 `proxies`） |
 | `direct` | `DIRECT` → 地区组 → `proxies` | `DIRECT` |
 | `final` | `DIRECT` → `proxies` → 地区组 | `DIRECT`（未命中默认直连） |
 | 地区组（排最后） | 该地区节点（url-test） | — |
@@ -280,9 +280,14 @@ table inet sing-box  +  ip mangle       ← ct status dnat → mark 0x233（端�
 
 ### 境外 AI 服务
 
-`rules/custom/ai-*.yaml` 只收各厂商官方域名，分别落到 `ai-openai` / `ai-claude` / `ai-gemini` /
-`ai-copilot` 四个独立选择器：各自默认美国、其次日本、然后其他地区组、`proxies`、`DIRECT`，
-仍可手动选。四个组共享同样的地区偏好，但选择互不影响。
+`rules/custom/ai-*.yaml` 只收各厂商官方域名，四类规则分别保留（`ai-openai` / `ai-claude` /
+`ai-gemini` / `ai-copilot`），但 route 全部落到同一个 `ai` 选择器。成员按
+美国 → 新加坡 → 日本 → 其他地区组 → `proxies` → `DIRECT` 排列；默认取前三个地区中
+**第一个实际有节点的组**，三组全缺时退到 `proxies`，不会自动落到 `DIRECT`。手动选择始终保留。
+
+`ai` 只做**静态默认选择**：运行中某个地区 url-test 失败时，sing-box/mihomo 不会自动把
+`ai` 切到下一个国家；用户可手动改选。地区组内部仍按各自 url-test 在同地区节点间测速切换。
+这是“默认地区回退”与“运行时跨区故障切换”的明确区别。
 
 国内 AI API 在 `rules/custom/ai-cn.yaml` 按实际域名直连（DeepSeek/Moonshot/百炼/智谱/千帆/火山方舟/
 MiniMax/百川等 API 主机），不在这里列整域，避免扩大共享域名。
@@ -312,7 +317,7 @@ rules/modules.yaml      模块定义：上游 / 自定义 / behavior
 rules/order.yaml        规则顺序 + 目标组 —— 唯一真相
 rules/custom/*.yaml     自建清单：airport google microsoft steam f1tv
 templates/*.tpl         两端配置模板 + 2 个 Sub-Store 脚本模板（mihomo.js / singbox.js）
-lib/grouping.mjs        纯函数：地区识别 + 四个组成员（两端共享）
+lib/grouping.mjs        纯函数：地区识别 + 策略组成员（两端共享）
 build/*.mjs             抓取 / 解析 / 构建规则集 / 渲染 / 校验 / 冒烟
 server/                 服务器运维资产：容器分流 / 拉配置 / 同步静态站点 / systemd 单元
                         （只影响本机部署，不影响规则语义与 CI 发布）

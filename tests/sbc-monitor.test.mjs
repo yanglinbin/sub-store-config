@@ -140,3 +140,19 @@ test('sbc-monitor：有公网 IPv6 但配置缺 v6-probe 时告警', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(readFileSync(f.alertLog, 'utf8'), /sbc-monitor:ipv6/);
 });
+
+test('sbc-monitor：ai 选择器出口异常时告警', () => {
+  const f = fixture();
+  writeFileSync(
+    join(f.root, 'proxies.json'),
+    JSON.stringify({
+      proxies: {
+        ai: { type: 'Selector', now: 'unexpected-node', all: ['unexpected-node', 'DIRECT'] },
+        'unexpected-node': { type: 'VLESS', history: [{ time: '2026-12-21T17:00:00+08:00', delay: 100 }] },
+      },
+    }),
+  );
+  const r = f.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(readFileSync(f.alertLog, 'utf8'), /sbc-monitor:ai-selector/);
+});

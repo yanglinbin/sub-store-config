@@ -141,3 +141,12 @@ sudo npm run probe:adaptive
 - `tests/sbc-monitor.test.mjs`：覆盖健康、无当前节点、冷却去重、IPv6 缺探针、dry-run 不写状态。
 - `probe:adaptive` 已在隔离 netns 内用 sing-box 1.14.3 跑通纯 IPv4/双栈/黑洞/切网/旧入口。
 - 未安装 `sbc-monitor.timer`、未配置/触发真实 webhook；这是部署步骤，不是本次已完成的生产变更。
+
+## 9. AI 选择器合并（Owner 新要求）
+
+- OpenAI/Claude/Gemini/Copilot 四类规则仍分开维护（域名边界不变），但路由统一落到一个 `ai`
+  手动选择器；成员顺序为 美国 → 新加坡 → 日本 → 其他地区组 → `proxies` → `DIRECT`。
+- 默认只取前三者中**首个实际有节点**的地区；三组全缺时默认 `proxies`，不自动直连。
+  `DIRECT` 只在成员末位供手动选择。
+- 静态默认回退 ≠ 运行时故障切换：地区 url-test 失败时，`ai` 不会自动换到下一个国家；
+  地区组内部仍按 180s/80ms 在同地区节点间测速。

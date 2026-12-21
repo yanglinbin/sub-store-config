@@ -10,10 +10,7 @@ const TARGET_NAME = {
   direct: 'direct',
   proxies: 'proxies',
   f1tv: 'f1tv',
-  'ai-openai': 'ai-openai',
-  'ai-claude': 'ai-claude',
-  'ai-gemini': 'ai-gemini',
-  'ai-copilot': 'ai-copilot',
+  ai: 'ai',
 };
 
 /** 渲染 mihomo 完整配置：模板固定字段 + order 派生的 rule-providers / rules + 兜底组。 */
@@ -54,7 +51,7 @@ export function renderMihomo({ regions, order, modules, baseUrl, rootDir = proce
   // 与 sing-box 的 final=proxies 不一致，所以必须显式兜底
   rules.push('MATCH,final');
 
-  const fallbackGroups = ['proxies', 'f1tv', 'ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot', 'direct', 'final'].map((name) => ({
+  const fallbackGroups = ['proxies', 'f1tv', 'ai', 'direct', 'final'].map((name) => ({
     name,
     type: 'select',
     proxies: ['DIRECT'],
