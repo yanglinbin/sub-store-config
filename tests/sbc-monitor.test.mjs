@@ -14,6 +14,7 @@ function fixture() {
   const alertLog = join(root, 'alerts.log');
   const adaptive = join(root, 'config.adaptive.json');
   writeFileSync(adaptive, '{}');
+  const recent = new Date().toISOString();
   const fake = (name, body) => {
     const file = join(bin, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
@@ -40,9 +41,9 @@ esac`,
           type: 'URLTest',
           now: '🇭🇰香港•移联01',
           all: ['🇭🇰香港•移联01'],
-          history: [{ time: '2026-12-21T17:00:00+08:00', delay: 100 }],
+          history: [{ time: recent, delay: 100 }],
         },
-        '🇭🇰香港•移联01': { type: 'VLESS', history: [{ time: '2026-12-21T17:00:00+08:00', delay: 100 }] },
+        '🇭🇰香港•移联01': { type: 'VLESS', history: [{ time: recent, delay: 100 }] },
       },
     }),
   );
@@ -148,7 +149,7 @@ test('sbc-monitor：ai 选择器出口异常时告警', () => {
     JSON.stringify({
       proxies: {
         ai: { type: 'Selector', now: 'unexpected-node', all: ['unexpected-node', 'DIRECT'] },
-        'unexpected-node': { type: 'VLESS', history: [{ time: '2026-12-21T17:00:00+08:00', delay: 100 }] },
+        'unexpected-node': { type: 'VLESS', history: [{ time: new Date().toISOString(), delay: 100 }] },
       },
     }),
   );
