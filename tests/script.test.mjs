@@ -85,9 +85,9 @@ test('mihomo 脚本按 config.proxies 重建 proxy-groups', async () => {
   // mihomo 的自动测速组类型叫 url-test（带连字符），sing-box 才叫 urltest
   assert.equal(byName['香港'].type, 'url-test');
   assert.equal(byName['香港'].url, 'http://connectivitycheck.gstatic.com/generate_204');
-  assert.equal(byName['香港'].interval, 300);
+  assert.equal(byName['香港'].interval, 180);
   assert.equal(byName['香港'].lazy, true);
-  assert.equal(byName['香港'].tolerance, 500);
+  assert.equal(byName['香港'].tolerance, 80);
 });
 
 async function runSingboxWith(produceArtifact) {
@@ -168,6 +168,15 @@ test('脚本生成的 selector 也带 interrupt_exist_connections', async () => 
   const cfg = await runSingbox([{ type: 'vless', tag: '🇭🇰Hong Kong 03' }]);
   const selectors = cfg.outbounds.filter((o) => o.type === 'selector');
   assert.ok(selectors.every((s) => s.interrupt_exist_connections === true));
+});
+
+test('sing-box 地区 urltest 使用 180s/80ms/15m，且默认不打断已有连接', async () => {
+  const cfg = await runSingbox([{ type: 'vless', tag: '🇭🇰Hong Kong 03' }]);
+  const hk = cfg.outbounds.find((o) => o.type === 'urltest' && o.tag === '香港');
+  assert.equal(hk.interval, '180s');
+  assert.equal(hk.tolerance, 80);
+  assert.equal(hk.idle_timeout, '900s');
+  assert.equal(hk.interrupt_exist_connections, false);
 });
 
 test('支持从组合订阅取节点（#type=col）', async () => {

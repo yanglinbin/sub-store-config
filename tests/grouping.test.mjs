@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { detectRegion, groupNodes, buildGroupDefs } from '../lib/grouping.mjs';
 import { loadRegions } from '../build/load.mjs';
 
@@ -74,11 +76,50 @@ test('regionExclude 命中时只从地区组剔除，仍留在 proxies', () => {
   assert.ok(proxies.members.includes('🇯🇵 日本W05 | 下载专用 | x0.01'));
 });
 
-test('测速间隔改为 300s（降低探测频率）', () => {
+test('测速参数使用 180s / 80ms，并在空闲 15m 后停止探测', () => {
   const defs = buildGroupDefs({ names, regions, style: 'mihomo' });
   const hk = defs.find((d) => d.name === '香港');
+  assert.equal(hk.interval, 180);
+  assert.equal(hk.tolerance, 80);
+  assert.equal(hk.idle_timeout, 900);
+  assert.equal(hk.interrupt_exist_connections, false);
+});
+
+test('urlTest 参数可覆盖，且不改选择器默认直连', () => {
+  const defs = buildGroupDefs({
+    names,
+    regions,
+    style: 'singbox',
+    urlTest: { interval: 300, tolerance: 50, idle_timeout: 600, interrupt_exist_connections: true },
+  });
+  const hk = defs.find((d) => d.name === '香港');
   assert.equal(hk.interval, 300);
-  assert.equal(hk.tolerance, 500);
+  assert.equal(hk.tolerance, 50);
+  assert.equal(hk.idle_timeout, 600);
+  assert.equal(hk.interrupt_exist_connections, true);
+  assert.equal(defs.find((d) => d.name === 'final').default, 'DIRECT');
+  assert.equal(defs.find((d) => d.name === 'direct').default, 'DIRECT');
+});
+
+test('默认节点过滤不再把“电信”接入方式误判为低倍率节点', () => {
+  const list = [
+    '🇭🇰香港•电信01',
+    '🇭🇰香港•移联01',
+    '🇯🇵日本•电信01',
+    '🇯🇵日本•移联01',
+    '🇺🇸美国•电信01',
+    '🇺🇸美国•移联01',
+  ];
+  const filterCfg = parse(readFileSync('config/node-filter.yaml', 'utf8'));
+  const defs = buildGroupDefs({
+    names: list,
+    regions,
+    style: 'singbox',
+    regionExclude: filterCfg.region_exclude_regex,
+  });
+  assert.deepEqual(defs.find((d) => d.name === '香港').members, ['🇭🇰香港•电信01', '🇭🇰香港•移联01']);
+  assert.deepEqual(defs.find((d) => d.name === '日本').members, ['🇯🇵日本•电信01', '🇯🇵日本•移联01']);
+  assert.deepEqual(defs.find((d) => d.name === '美国').members, ['🇺🇸美国•电信01', '🇺🇸美国•移联01']);
 });
 
 test('组顺序：proxies → f1tv → direct → final → 地区组', () => {

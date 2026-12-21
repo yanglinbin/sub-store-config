@@ -1,0 +1,17 @@
+# url-test 健康检查参数（sing-box urltest / mihomo url-test 共用）
+#
+# 依据（2026-12-21，sing-box 1.14.3 源码 protocol/group/urltest.go）：
+#   - interval: 两次探测的最小间隔；同时是“探测结果视为新鲜”的窗口
+#   - tolerance: 新节点必须比当前节点快这么多毫秒才会切换，避免抖动
+#   - idle_timeout: 组内没有新连接后停止探测；下次连接会重新启动 ticker
+#   - interrupt_exist_connections: 切换时是否断开已有连接。默认 false，避免规则/节点微调打断下载、
+#     SSH、长连接；只有显式设为 true 才启用。
+#
+# 选值说明见 docs/performance-baseline.md：300s/500ms 在 5 节点组里会长期保留明显更慢的节点；
+# 180s/80ms 在模拟的抖动样本里切换次数更低，且故障节点被替换得更快。实测仍以 ali 的
+# `/proxies` history 为准，模拟只用于比较候选参数。
+interval: 180
+tolerance: 80
+idle_timeout: 900
+interrupt_exist_connections: false
+url: http://connectivitycheck.gstatic.com/generate_204

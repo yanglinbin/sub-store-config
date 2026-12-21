@@ -10,6 +10,7 @@
 //      不要包成 (async () => { ... })() 悬浮 Promise，否则 $content 会在赋值前被读取。
 const REGIONS = __REGIONS_JSON__;
 const REGION_EXCLUDE = __REGION_EXCLUDE__;
+const URLTEST = __URLTEST_JSON__;
 
 __GROUPING_SRC__
 
@@ -113,6 +114,7 @@ const defs = buildGroupDefs({
   regions: REGIONS,
   style: 'singbox',
   regionExclude: REGION_EXCLUDE,
+  urlTest: URLTEST,
 });
 const groupTags = ['proxies', 'direct', 'f1tv', 'final'];
 
@@ -125,6 +127,8 @@ const regionOutbounds = defs
     url: d.url,
     interval: d.interval + 's',
     tolerance: d.tolerance,
+    idle_timeout: d.idle_timeout + 's',
+    interrupt_exist_connections: d.interrupt_exist_connections,
   }));
 
 const selectOutbounds = defs

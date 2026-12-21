@@ -269,10 +269,13 @@ table inet sing-box  +  ip mangle       ← ct status dnat → mark 0x233（端�
 - 地区组只保留常用 5 个：**香港 / 台湾 / 日本 / 美国 / 新加坡**（`config/regions.yaml`）。
   其余国家（阿根廷、澳大利亚、加拿大、法国、印度、俄罗斯、土耳其、乌克兰…）**不单独建组**，
   节点仍在 `proxies` 组里可手动选。
-- 测速：`interval 300s`、`tolerance 500`；mihomo 额外 `lazy: true`（闲置不探测）。健康检查是 outbound
-  内部连接，不经过路由规则，命中规则与否无影响。
+- 测速：`interval 180s`、`tolerance 80ms`、`idle_timeout 15m`；mihomo 额外 `lazy: true`（闲置不探测）。
+  sing-box 的 urltest 默认 `interrupt_exist_connections: false`，切换时不打断已有连接。健康检查是
+  outbound 内部连接，不经过路由规则，命中规则与否无影响。选值依据与模拟/实测见
+  `docs/performance-baseline.md`。
 - `config/node-filter.yaml` 的 `region_exclude_regex`（默认 `下载专用|x0\.01`）会把这类节点
   **只从地区组里剔除**，仍保留在 `proxies`，避免 url-test 选中它们承载日常流量。
+  2026-12-21 起不再把 `电信` 当排除词：它只是接入方式，旧规则把 22 个节点里的 14 个误筛出地区组。
 
 ### 两端全局差异（有意为之）
 
@@ -310,6 +313,8 @@ npm test        # 单测（node --test）
 npm run build   # 生成 dist/（需要 sing-box 才能编 .srs）
 npm run probe   # 冒烟：真跑 sing-box（本地 rule-set）+ mihomo -t（本机已装 mihomo）
 npm run probe:adaptive  # Linux root：隔离 network namespace 跑纯 v4/双栈/黑洞/切网同网段探测
+npm run benchmark:runtime   # 只读查询 clash_api：地区组成员、节点历史延迟、DNS 冷/热 P50/P95
+npm run benchmark:simulate  # 确定性模拟：比较 urltest interval/tolerance/idle_timeout 候选
 npm run validate
 ```
 

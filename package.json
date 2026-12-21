@@ -10,7 +10,9 @@
     "test": "node --test \"tests/**/*.test.mjs\"",
     "validate": "node build/validate.mjs",
     "probe": "node build/probe.mjs",
-    "probe:adaptive": "node build/probe-adaptive.mjs"
+    "probe:adaptive": "node build/probe-adaptive.mjs",
+    "benchmark:runtime": "node build/benchmark-runtime.mjs",
+    "benchmark:simulate": "node build/simulate-urltest.mjs"
   },
   "keywords": [],
   "author": "",
