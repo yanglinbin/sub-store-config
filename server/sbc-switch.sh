@@ -74,6 +74,20 @@ wait_active() {
     "$SYSTEMCTL" is-active --quiet sing-box
 }
 
+validate_sensitive_routes() {
+    file=$1
+    jq -e '
+      (.outbounds // []) as $outbounds
+      | ([$outbounds[] | select(.type == "selector") | .tag] | unique) as $selectors
+      | (.route.rules // []) as $rules
+      | (["ai", "f1tv"] | all(. as $m |
+          ([ $rules[] | select((.rule_set == $m) or (.rule_set == [$m])) ] | length) == 1
+          and ([ $rules[] | select((.rule_set == $m) or (.rule_set == [$m])) | .outbound ] | first) == $m
+          and ($selectors | index($m)) != null
+        ))
+    ' "$file" >/dev/null 2>&1 || fail "敏感服务（ai/f1tv）必须各自路由到专用选择器，未切换"
+}
+
 check_kind() {
     file=$1
     kind=$2
@@ -125,6 +139,7 @@ activate() {
     want=$2
     [ -s "$src" ] || fail "$src 不存在"
     "$SING_BOX" check -c "$src" || fail "$src 未通过 sing-box check，未切换"
+    validate_sensitive_routes "$src"
     prev_mode=$(current_mode)
     mkdir -p "$CFG_STASH" || fail "创建 $CFG_STASH 失败"
     if [ -f "$CFG" ]; then

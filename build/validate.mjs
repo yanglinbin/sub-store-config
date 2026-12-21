@@ -102,6 +102,19 @@ export function checkSingboxReferences(config) {
     }
     if (rule?.outbound && !outboundTags.has(rule.outbound)) missing(`route.rules[${i}].outbound`, rule.outbound);
   }
+  // 敏感服务只能落到专用选择器，不能自动跨区、静默直连或走通用代理组。
+  const sensitive = new Map([
+    ['ai', 'ai'],
+    ['f1tv', 'f1tv'],
+  ]);
+  for (const [i, rule] of (config.route?.rules ?? []).entries()) {
+    const module = Array.isArray(rule?.rule_set) ? rule.rule_set[0] : rule?.rule_set;
+    if (!sensitive.has(module)) continue;
+    const expected = sensitive.get(module);
+    if (rule.action !== 'route' || rule.outbound !== expected) {
+      problems.push(`敏感模块 ${module} 必须路由到 ${expected} 选择器（实际 ${rule.outbound ?? rule.action}）`);
+    }
+  }
   if (config.dns?.final && !dnsTags.has(config.dns.final)) missing('dns.final', config.dns.final);
   for (const [i, server] of dnsServers.entries()) {
     const resolver =
@@ -220,6 +233,9 @@ export function checkAdaptiveInvariants(config) {
   if (config.route?.auto_detect_interface !== true) {
     problems.push('route.auto_detect_interface 必须为 true，避免出站被 TUN 接管或绕行');
   }
+  if (config.experimental?.cache_file?.enabled !== true) {
+    problems.push('experimental.cache_file 必须启用，保护 fake-ip/DNS/选择器状态');
+  }
   const defaultResolver =
     typeof config.route?.default_domain_resolver === 'string'
       ? config.route.default_domain_resolver
@@ -319,6 +335,14 @@ export function checkOrderInvariants(order, modules) {
   if (idx('overrides') !== -1) {
     if (idx('overrides') !== 0) problems.push('overrides 必须是 order 的第一条');
     if (targetOf('overrides') !== 'proxies') problems.push('overrides 的 target 必须是 proxies');
+  }
+  for (const entry of order) {
+    if (
+      (entry.target === 'ai' || entry.target === 'f1tv') &&
+      entry.allow_cross_region_fallback === true
+    ) {
+      problems.push(`${entry.module} 是敏感服务（${entry.target}），禁止自动跨区回退`);
+    }
   }
   return problems;
 }

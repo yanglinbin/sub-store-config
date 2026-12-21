@@ -12,7 +12,7 @@
 #      把它加进 rules/custom/overrides.yaml（排在最前，压过一切）。
 - { module: overrides,        target: proxies }   # 1 手动覆盖（发现该代理却没代理的域名）
 - { module: subscription,      target: proxies }   # 2 机场面板/订阅域名（上游误判为直连，必须最先）
-- { module: ai,                target: ai }        # 3 境外 AI 服务独立选择组（默认美国/日本）
+- { module: ai,                target: ai, allow_cross_region_fallback: false } # 3 境外 AI 服务独立选择组（默认美国/日本；禁止自动跨区）
 - { module: selfhost,          target: direct }    # 4 自有域名（yilabao.top）直连
 - { module: private,           target: direct }    # 5 内网域名
 - { module: f1tv,              target: f1tv }      # 6

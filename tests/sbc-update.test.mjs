@@ -33,8 +33,19 @@ function adaptiveConfig(marker = 'adaptive-v1') {
       rules: [{ query_type: ['AAAA'], default_interface_address: ['2000::/3'], action: 'evaluate', server: 'v6-probe' }],
     },
     inbounds: [{ type: 'tun', tag: 'tun-in', auto_route: true, auto_redirect: true, address: ['10.66.0.1/30'] }],
-    outbounds: Array.from({ length: 6 }, (_, i) => JSON.parse(node(i))),
-    route: { final: 'proxies' },
+    outbounds: [
+      ...Array.from({ length: 6 }, (_, i) => JSON.parse(node(i))),
+      { type: 'selector', tag: 'ai', outbounds: ['DIRECT'], default: 'DIRECT' },
+      { type: 'selector', tag: 'f1tv', outbounds: ['DIRECT'], default: 'DIRECT' },
+      { type: 'direct', tag: 'DIRECT' },
+    ],
+    route: {
+      final: 'proxies',
+      rules: [
+        { rule_set: 'ai', action: 'route', outbound: 'ai' },
+        { rule_set: 'f1tv', action: 'route', outbound: 'f1tv' },
+      ],
+    },
   });
 }
 
@@ -43,8 +54,19 @@ function ipv4Config(marker = 'ipv4-v1') {
     marker,
     dns: { servers: [{ type: 'fakeip', tag: 'fakeip', inet4_range: '198.18.0.0/15' }], strategy: 'ipv4_only' },
     inbounds: [{ type: 'tun', tag: 'tun-in', auto_route: true, auto_redirect: true, address: ['10.66.0.1/30'] }],
-    outbounds: Array.from({ length: 6 }, (_, i) => JSON.parse(node(i))),
-    route: { final: 'proxies' },
+    outbounds: [
+      ...Array.from({ length: 6 }, (_, i) => JSON.parse(node(i))),
+      { type: 'selector', tag: 'ai', outbounds: ['DIRECT'], default: 'DIRECT' },
+      { type: 'selector', tag: 'f1tv', outbounds: ['DIRECT'], default: 'DIRECT' },
+      { type: 'direct', tag: 'DIRECT' },
+    ],
+    route: {
+      final: 'proxies',
+      rules: [
+        { rule_set: 'ai', action: 'route', outbound: 'ai' },
+        { rule_set: 'f1tv', action: 'route', outbound: 'f1tv' },
+      ],
+    },
   });
 }
 
@@ -253,6 +275,22 @@ test('sbc-update：/etc/sing-box 出现额外 json 时拒绝替换', () => {
   const r = f.run(UPDATE);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /额外 \*\.json/);
+  assert.equal(readFileSync(f.cfg, 'utf8'), adaptiveConfig('old-keep'));
+  assert.equal(f.restarts(), 0);
+});
+
+test('sbc-update：敏感服务被静默直连时拒绝替换', () => {
+  const f = newFixture({ active: adaptiveConfig('old-keep') });
+  f.setCurl(
+    'singbox-server',
+    adaptiveConfig('bad-ai').replace(
+      '"rule_set":"ai","action":"route","outbound":"ai"',
+      '"rule_set":"ai","action":"route","outbound":"DIRECT"',
+    ),
+  );
+  const r = f.run(UPDATE);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /敏感服务/);
   assert.equal(readFileSync(f.cfg, 'utf8'), adaptiveConfig('old-keep'));
   assert.equal(f.restarts(), 0);
 });

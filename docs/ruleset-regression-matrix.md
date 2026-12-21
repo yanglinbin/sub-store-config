@@ -63,6 +63,17 @@
 > AI 组的“默认美国”是运行时脚本根据节点组生成的；模板骨架只有 `ai` 选择器，不含地区成员。
 > 没有美国组时退到日本，再退到 `proxies`，最后 `DIRECT`；手动选择始终保留。
 
+## 故障切换与敏感服务边界
+
+- 地区 url-test 的成员只来自**同一地区**；`f1tv`/`ai` 的自动默认只在首选地区组内切换。
+  成员列表里的 `proxies`/`DIRECT` 是手动兜底，不是自动跨区或静默直连。
+- `ai`/`f1tv` 在 `order.yaml` 中禁止 `allow_cross_region_fallback: true`；构建校验、dist 校验、
+  `sbc-update` 与 `sbc-switch` 都会检查它们各自路由到专用选择器，发现被改成 `DIRECT`/`proxies`
+  时拒绝替换并保留旧配置。
+- 规则冲突检测新增：AI/F1TV 的 route 目标必须等于模块名；`cache_file.enabled` 必须为 true，
+  保护 FakeIP/DNS 与选择器状态。更新仍保留上游哈希与模板引用一致性校验（`build-info.json`
+  的 `inputs`、`dist` 同步前逐项检查规则文件）。
+
 ## DNS 行为核对
 
 | 域名类别 | A | AAAA | HTTPS / SVCB |

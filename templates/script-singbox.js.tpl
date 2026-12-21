@@ -145,7 +145,7 @@ const selectOutbounds = defs
     return out;
   });
 
-// 顺序 = 客户端显示顺序：节点 → 四个 select（proxies/f1tv/direct/final）→ 地区组 → 其余静态 outbound
+// 顺序 = 客户端显示顺序：节点 → 五个 select（proxies/f1tv/ai/direct/final）→ 地区组 → 其余静态 outbound
 config.outbounds = [
   ...nodes,
   ...selectOutbounds,
