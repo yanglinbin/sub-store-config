@@ -52,8 +52,10 @@ test('singbox 脚本注入节点、生成地区组与四个组', async () => {
   const groupOrder = cfg.outbounds
     .filter((o) => o.type === 'selector' || o.type === 'urltest')
     .map((o) => o.tag);
-  assert.deepEqual(groupOrder, ['proxies', 'f1tv', 'direct', 'final', '香港', '美国']);
+  assert.deepEqual(groupOrder, ['proxies', 'f1tv', 'ai', 'direct', 'final', '香港', '美国']);
   assert.equal(byTag.proxies.default, '香港');
+  assert.equal(byTag.ai.default, '美国');
+  assert.deepEqual(byTag.ai.outbounds.slice(0, 3), ['美国', '香港', 'proxies']);
   assert.equal(byTag.direct.outbounds[0], 'DIRECT');
   assert.ok(byTag.proxies.outbounds.includes('🇭🇰Hong Kong 03'));
   assert.equal(byTag.final.outbounds[0], 'DIRECT');
@@ -400,7 +402,7 @@ test('真实模板：默认自适应规则原样保留；ipv4=1 旧入口彻底�
   assert.equal(dual.route.rules.filter((r) => r.action === 'reject').length, 2);
   assert.deepEqual(
     dual.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag),
-    ['proxies', 'f1tv', 'direct', 'final'],
+    ['proxies', 'f1tv', 'ai', 'direct', 'final'],
   );
 
   const ipv4 = await script({ name: 'kitty', ipv4: '1' });
@@ -453,7 +455,7 @@ test('真实模板：默认自适应规则原样保留；ipv4=1 旧入口彻底�
   assert.equal(JSON.stringify(ipv4.route.rules).includes('default_interface_address'), false);
   assert.deepEqual(
     ipv4.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag),
-    ['proxies', 'f1tv', 'direct', 'final'],
+    ['proxies', 'f1tv', 'ai', 'direct', 'final'],
   );
   const ipv4F1 = ipv4.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
   assert.deepEqual(ipv4F1, [

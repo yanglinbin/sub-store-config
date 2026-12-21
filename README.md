@@ -5,7 +5,7 @@
 - 节点：只来自你的机场订阅，Sub-Store 负责过滤/去重/排序
 - sing-box：只维护**一份自适应双栈配置**；纯 IPv4 网络自动只跑 IPv4，正常双栈优先 IPv4 并保留可用 IPv6，IPv6 有地址无连通/切网时自动回退（旧 `singbox-ipv4` 链接保留为强制 IPv4 兼容入口）
 - 规则：唯一上游 `Loyalsoldier/clash-rules`，两端同源（`rules/order.yaml` + `rules/modules.yaml`）
-- 策略组：极简 `proxies` / `f1tv` / `direct` / `final` + 按地区自动生成的节点组
+- 策略组：极简 `proxies` / `f1tv` / `ai` / `direct` / `final` + 按地区自动生成的节点组
 - 产物：CI 构建后推 `dist` 分支，Sub-Store 直接引用
 
 设计文档：`docs/superpowers/specs/2026-10-23-substore-config-design.md`
@@ -262,6 +262,7 @@ table inet sing-box  +  ip mangle       ← ct status dnat → mark 0x233（端�
 |---|---|---|
 | `proxies` | 地区组 → 全部节点 → `DIRECT` | 第一个地区组 |
 | `f1tv` | `美国` → 其他地区组 → `proxies` → `DIRECT` | `美国` |
+| `ai` | `美国` → `日本` → 其他地区组 → `proxies` → `DIRECT` | `美国`（无美国退日本） |
 | `direct` | `DIRECT` → 地区组 → `proxies` | `DIRECT` |
 | `final` | `DIRECT` → `proxies` → 地区组 | `DIRECT`（未命中默认直连） |
 | 地区组（排最后） | 该地区节点（url-test） | — |
@@ -276,6 +277,16 @@ table inet sing-box  +  ip mangle       ← ct status dnat → mark 0x233（端�
 - `config/node-filter.yaml` 的 `region_exclude_regex`（默认 `下载专用|x0\.01`）会把这类节点
   **只从地区组里剔除**，仍保留在 `proxies`，避免 url-test 选中它们承载日常流量。
   2026-12-21 起不再把 `电信` 当排除词：它只是接入方式，旧规则把 22 个节点里的 14 个误筛出地区组。
+
+### 境外 AI 服务
+
+`rules/custom/ai.yaml` 只收各厂商官方域名，目标组是独立的 `ai` 选择器：默认美国、其次日本、
+然后其他地区组、`proxies`、`DIRECT`，仍可手动选。OpenAI/Claude/Gemini/Copilot 共用这个组，
+避免每条规则各建一个几乎相同的 url-test；国内 AI API 不在这里列，继续按 `direct`/上游直连域名走。
+
+不使用 `openai`/`gemini` 关键词整类匹配：上游 `direct` 里有 `openai-hub.com`、`openai.wf`、
+`gemini-galaxy.com` 等第三方域名，整类匹配会把它们误收进 AI 组。GitHub Copilot 也只收
+`githubcopilot.com`、`copilot.microsoft.com` 等专用域名，不扩大 `github.com` / `microsoft.com`。
 
 ### 两端全局差异（有意为之）
 

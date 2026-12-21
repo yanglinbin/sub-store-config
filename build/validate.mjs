@@ -7,7 +7,7 @@ import { parse } from 'yaml';
 
 const execFileAsync = promisify(execFile);
 
-const TARGET_OF_MIHOMO = { REJECT: 'reject', direct: 'direct', proxies: 'proxies', f1tv: 'f1tv' };
+const TARGET_OF_MIHOMO = { REJECT: 'reject', direct: 'direct', proxies: 'proxies', f1tv: 'f1tv', ai: 'ai' };
 
 /** url 扩展名 → 必需的 format：客户端按 format 解析内容，配错就是启动期报错或空规则 */
 const SINGBOX_FORMAT_OF_EXT = { '.srs': 'binary', '.json': 'source' };

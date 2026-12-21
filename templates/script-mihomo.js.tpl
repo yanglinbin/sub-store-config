@@ -15,6 +15,7 @@ function main(config) {
     style: 'mihomo',
     regionExclude: REGION_EXCLUDE,
     urlTest: URLTEST,
+    aiGroup: true,
   });
 
   config['proxy-groups'] = defs.map((d) => {

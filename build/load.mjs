@@ -6,7 +6,7 @@ import { parseCidr } from './cidr.mjs';
 const BEHAVIORS = new Set(['domain', 'ipcidr', 'classical']);
 const KINDS = new Set(['built', 'remote']);
 const UPSTREAMS = new Set(['geoip']);
-const TARGETS = new Set(['reject', 'direct', 'proxies', 'f1tv']);
+const TARGETS = new Set(['reject', 'direct', 'proxies', 'f1tv', 'ai']);
 
 function readYaml(path) {
   const text = readFileSync(path, 'utf8');
@@ -170,7 +170,9 @@ export function loadOrder(path, { modules } = {}) {
       throw new Error(`order[${i}].module 缺失或为空`);
     }
     if (!TARGETS.has(item.target)) {
-      throw new Error(`order[${i}].target 非法: ${item.target}（只允许 reject/direct/proxies/f1tv）`);
+      throw new Error(
+        `order[${i}].target 非法: ${item.target}（只允许 reject/direct/proxies/f1tv/ai）`,
+      );
     }
     if (seen.has(item.module)) {
       throw new Error(`order 中模块重复: ${item.module}`);

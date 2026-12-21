@@ -39,6 +39,15 @@
 | `f1.com` | `proxy -> proxies` | `proxy -> proxies` | `proxy -> fakeip` | `proxies` | 是否并入 F1TV 属偏好，未擅自扩展 |
 | `openai.com` | `gfw -> proxies` | `gfw -> proxies` | `gfw -> fakeip` | `proxies` | AI 服务现有代理覆盖保持 |
 | `gemini.google.com` | `gfw -> proxies` | `gfw -> proxies` | `gfw -> fakeip` | `proxies` | AI 服务现有代理覆盖保持 |
+| `api.openai.com` | `gfw -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | 独立 AI 选择组；仍优先美国/日本 |
+| `claude.ai` | `gfw -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | 官方 Claude 后缀；不含第三方 `chatbotclaude` 猜测 |
+| `copilot.microsoft.com` | `overrides -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | Copilot 独立组；Microsoft 主范围不变 |
+| `githubcopilot.com` | `gfw -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | Copilot 专用域名 |
+| `gemini.google.com` | `gfw -> proxies` | `ai -> ai` | `ai -> fakeip` | `ai`（默认美国） | 具体主机精确匹配，不扩 `google.com` |
+| `openai-hub.com` | `direct -> direct` | `direct -> direct` | `direct -> local-dns` | `direct` | 反例：第三方域名不得进 AI 组 |
+| `gemini-galaxy.com` | `direct -> direct` | `direct -> direct` | `direct -> local-dns` | `direct` | 反例：不得按 `gemini` 关键词误收 |
+| `github.com` | `gfw -> proxies` | `gfw -> proxies` | `gfw -> fakeip` | `proxies` | GitHub 主站保持代理，不进 AI 组 |
+| `t.me` / `telegram.org` | `gfw -> proxies` | `gfw -> proxies` | `gfw -> fakeip` | `proxies` | Telegram 域名保持代理 |
 | `replicate.com` | `final -> final` | `final -> final` | `fallback: race` | `final`（默认 `DIRECT`） | 无明确代理证据，未盲目扩充 AI 清单 |
 | `192.168.1.1` / `10.0.0.1` | `lancidr -> direct` | `lancidr -> direct` | — | `direct` | 普通局域网仍直连 |
 | `198.18.0.1` / `198.19.255.254` | `lancidr -> direct` | `final -> final` | — | `final`（默认 `DIRECT`） | 已从 lancidr 扣除 FakeIP 地址池 |
@@ -50,6 +59,9 @@
 | `8.8.8.8` | `final -> final` | `final -> final` | — | `final`（默认 `DIRECT`） | 默认兜底语义不变 |
 
 > `lancidr` 扣除 FakeIP 地址池后，未命中域名规则的 FakeIP 流量仍可能落到 `final=DIRECT` 默认兜底。本次只修正地址空间归属，避免把合成地址当作局域网直连，不宣称已消除真实流量泄漏。
+
+> AI 组的“默认美国”是运行时脚本根据节点组生成的；模板骨架只有 `ai` 选择器，不含地区成员。
+> 没有美国组时退到日本，再退到 `proxies`，最后 `DIRECT`；手动选择始终保留。
 
 ## DNS 行为核对
 

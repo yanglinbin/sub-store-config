@@ -115,8 +115,9 @@ const defs = buildGroupDefs({
   style: 'singbox',
   regionExclude: REGION_EXCLUDE,
   urlTest: URLTEST,
+  aiGroup: true,
 });
-const groupTags = ['proxies', 'direct', 'f1tv', 'final'];
+const groupTags = ['proxies', 'direct', 'f1tv', 'final', 'ai'];
 
 const regionOutbounds = defs
   .filter((d) => d.type === 'urltest')

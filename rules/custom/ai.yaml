@@ -1,0 +1,46 @@
+# AI 服务：只收各厂商自己的域名后缀，不用 `openai`/`gemini` 等宽泛关键词。
+#
+# 为什么不直接复用上游 gfw/proxy：
+#   - 上游 proxy 里有 `openai-hub.com`、`openai.wf`、`openailab.com`，direct 里也有
+#     `gemini-galaxy.com`、`gemini530.net` 这类**非官方/第三方**域名；按关键词抓会把它们
+#     误塞进 AI 组。
+#   - GitHub Copilot 与 Microsoft 共享 `microsoft.com`/`github.com`，只把明确的
+#     `githubcopilot.com`、`copilot.microsoft.com`、`api.githubcopilot.com` 放进 Copilot 组，
+#     不扩大 Microsoft/GitHub 的整类范围。
+#
+# 组默认优先美国/日本（见 lib/grouping.mjs），仍保留手动选择；国内 AI API 走 direct 组，
+# 不在这里列。
+domain_suffix:
+  - openai.com
+  - chatgpt.com
+  - oaistatic.com
+  - oaiusercontent.com
+  - sora.com
+  - anthropic.com
+  - anthropic.auth0.com
+  - claude.ai
+  - claude.com
+  - claude.app
+  - claude.dev
+  - claude.new
+  - claude.site
+  - claudeacademy.com
+  - claudemcpclient.com
+  - claudemcpcontent.com
+  - claudepages.dev
+  - claudestudio.com
+  - claudeusercontent.com
+  - chatbotclaude.com
+  - copilot.microsoft.com
+  - githubcopilot.com
+  - copilot-stg.com
+  - api.githubcopilot.com
+
+# Gemini 只列具体主机，不用 `google.com`/`gemini.com` 整类：Google 的 `gemini-galaxy.com`
+# 等第三方域名在 direct 表里，不能被误判成 AI 服务。
+domain:
+  - gemini.google.com
+  - bard.google.com
+  - aistudio.google.com
+  - makersuite.google.com
+  - notebooklm.google.com
