@@ -1,3 +1,4 @@
+import { ruleSetMembers } from './merge-order.mjs';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -92,12 +93,15 @@ export function checkSingboxReferences(config) {
     ['ai-copilot', 'ai'],
     ['f1tv', 'f1tv'],
   ]);
-  for (const [i, rule] of (config.route?.rules ?? []).entries()) {
-    const module = Array.isArray(rule?.rule_set) ? rule.rule_set[0] : rule?.rule_set;
-    if (!sensitive.has(module)) continue;
-    const expected = sensitive.get(module);
-    if (rule.action !== 'route' || rule.outbound !== expected) {
-      problems.push(`敏感模块 ${module} 必须路由到 ${expected} 选择器（实际 ${rule.outbound ?? rule.action}）`);
+  for (const rule of config.route?.rules ?? []) {
+    for (const tag of refs(rule?.rule_set)) {
+      if (typeof tag !== 'string') continue;
+      for (const module of ruleSetMembers(tag)) {
+        const expected = sensitive.get(module);
+        if (expected && (rule.action !== 'route' || rule.outbound !== expected)) {
+          problems.push(`敏感模块 ${module} 必须路由到 ${expected} 选择器（实际 ${rule.outbound ?? rule.action}）`);
+        }
+      }
     }
   }
   if (config.dns?.final && !dnsTags.has(config.dns.final)) missing('dns.final', config.dns.final);

@@ -27,8 +27,9 @@ if (/^(1|true|yes|on)$/i.test(redirect || '')) {
       inbound.auto_redirect = true;
     }
   }
+  const bypassModules = __BYPASS_MODULES__;
   for (const rule of config.route?.rules || []) {
-    if (rule.rule_set === 'proxy-apps' || rule.rule_set === 'lancidr') {
+    if (bypassModules.includes(rule.rule_set)) {
       rule.action = 'bypass';
       delete rule.outbound;
     }

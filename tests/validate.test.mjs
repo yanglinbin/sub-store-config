@@ -118,3 +118,12 @@ test('自适应双栈不变量：真实模板通过；删探针/改链路本地/
   proxiedProbe.dns.servers.find((s) => s.tag === 'v6-probe').detour = 'proxies';
   assert.ok(checkAdaptiveInvariants(proxiedProbe).some((p) => p.includes('不能 detour')));
 });
+
+test('合并后的境外 AI 规则集不能静默改为直连', () => {
+  const cfg = JSON.parse(renderSingbox({ ...loadAll(), baseUrl: 'x' }));
+  cfg.route.rules.find(r => r.outbound === 'ai').outbound = 'direct';
+  const problems = checkSingboxReferences(cfg);
+  for (const name of ['ai-openai', 'ai-claude', 'ai-gemini', 'ai-copilot']) {
+    assert.ok(problems.some(p => p.includes(`敏感模块 ${name} 必须路由到 ai`)));
+  }
+});

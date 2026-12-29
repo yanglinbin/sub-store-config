@@ -182,3 +182,9 @@ test('derive 引用不存在/remote/派生模块时 loadAll 报错', () => {
   );
   assert.throws(() => loadAll(root), /不能引用另一个 derive 模块/);
 });
+
+test('模块名不能占用合并规则集的分隔符', () => {
+  const file = join(tmp(), 'modules.yaml');
+  writeFileSync(file, 'a--b:\n  behavior: domain\n');
+  assert.throws(() => loadModules(file), /分隔符/);
+});

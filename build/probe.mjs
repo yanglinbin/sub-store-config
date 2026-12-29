@@ -32,7 +32,11 @@ export function probeSingbox({
   const file = join(dir, 'probe.json');
   // 用全新缓存目录，强制真的下载 rule-set，才能验证下载链路与 detour 配置
   config.experimental = config.experimental || {};
-  config.experimental.cache_file = { enabled: true, path: join(dir, 'cache.db'), store_fakeip: true };
+  config.experimental.cache_file = {
+    ...config.experimental.cache_file,
+    enabled: true,
+    path: join(dir, 'cache.db'),
+  };
   writeFileSync(file, JSON.stringify(config, null, 2));
 
   return new Promise((resolve) => {

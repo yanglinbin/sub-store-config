@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
+import { BYPASS_MODULES } from './merge-order.mjs';
 import { loadRegions } from './load.mjs';
 
 /** 去掉 ESM 导出语法，得到可直接内联进 Sub-Store 脚本的源码。 */
@@ -30,6 +31,7 @@ export async function emitScripts({ regionsPath = 'config/regions.yaml', outDir,
   const tpl = readFileSync(resolve(rootDir, `templates/script-singbox.js.tpl`), 'utf8');
   // 用函数形式替换：字符串形式会把源码里的 `$'`/`$&` 当成替换模式
   const code = tpl
+    .replace('__BYPASS_MODULES__', () => JSON.stringify(BYPASS_MODULES))
     .replace('__REGIONS_JSON__', () => regionsJson)
     .replace('__REGION_EXCLUDE__', () => JSON.stringify(regionExclude))
     .replace('__URLTEST_JSON__', () => JSON.stringify(urlTest))

@@ -1,3 +1,4 @@
+import { ruleSetMembers } from './merge-order.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { parse } from 'yaml';
@@ -48,6 +49,7 @@ export function loadModules(path) {
   }
   const modules = {};
   for (const [name, def] of Object.entries(raw)) {
+    if (ruleSetMembers(name).length > 1) throw new Error(`模块名 "${name}" 包含合并规则集分隔符 --`);
     if (!def || typeof def !== 'object') throw new Error(`module "${name}" 定义非法`);
     if (def.dns_domain !== undefined && typeof def.dns_domain !== 'boolean') {
       throw new Error(`module "${name}" 的 dns_domain 必须是布尔值`);

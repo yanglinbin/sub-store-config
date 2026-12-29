@@ -12,7 +12,7 @@
 
 客户端和服务器使用 **sing-box v1.15.0-beta.6**。先按 [服务器升级与回滚](server/README.md#升级-sing-box) 更新程序和同步脚本，再切换订阅。旧版无法读取新版缓存和证书固定字段。
 
-在 `rules/modules.yaml` 维护来源，在 `rules/order.yaml` 维护匹配顺序。构建先计算原始 `direct ∩ proxy` 得到 `direct-pinned`，再做同出口去重。相邻、同目标、同类型的模块合并，标签用 `--` 连接。精确域名与后缀共用一条规则，IP、进程、关键词和正则各自独立匹配。
+在 `rules/modules.yaml` 维护来源，在 `rules/order.yaml` 维护匹配顺序。构建先计算原始 `direct ∩ proxy` 得到 `direct-pinned`，再做同分流目标去重。相邻、同目标、同类型的模块合并，标签用 `--` 连接。精确域名与后缀共用一条规则，IP、进程、关键词和正则各自独立匹配。
 
 当前 25 个模块生成 14 个二进制规则集，服务器同步下限也为 14。下表每行对应一个规则集，按命中顺序排列。
 
@@ -40,7 +40,7 @@
 3. 域名分段依上表顺序匹配。`proxy` 先于含裸 `cn` 后缀的 `direct`，避免境外 .cn 域名被抢先直连。直连先用阿里 DNS，1 秒内有响应即返回，否则交给 DNSPod，允许真实 AAAA。代理、AI 和 F1TV 的 A 请求使用 FakeIP，AAAA、HTTPS 和 SVCB 返回 NOERROR 空答。
 4. 未知域名也对 AAAA、HTTPS 和 SVCB 空答。A 请求并发查询本地和两路境外 DNS，本地答案命中直连 IP 集时可抢先返回，否则使用境外结果。其余查询类型交给本地 DNS。
 
-缓存启用 `buffer_size: 1MB` 和 `flush_interval: 10s`。Sub-Store 保留节点的 `tls.certificate_sha256` 与 `tls.client_certificate_sha256`，更新订阅时请确认源提供的指纹有效。
+缓存启用 `buffer_size: 1MB` 和 `flush_interval: 10s`。Sub-Store 保留节点的 `tls.certificate_sha256` 与 `tls.client_certificate_sha256`，实测 beta.6 的 Hysteria2 出站支持前者，后者用于入站校验客户端证书。若订阅将后者写入出站，`sing-box check` 会报 `unknown field`。请在订阅源修正字段方向，脚本保留原值。
 
 ### 让 Docker 容器也走代理（仅 Linux 服务器）
 
@@ -112,7 +112,7 @@ config/regions.yaml     地区关键词表（组名/旗帜/关键词）—— �
 config/node-filter.yaml 地区组排除正则（信息节点过滤在 Sub-Store 里配）
 rules/modules.yaml      模块定义：上游 / 自定义 / behavior
 rules/order.yaml        规则顺序 + 目标组 —— 唯一真相
-rules/custom/*.yaml     自建清单：airport google microsoft steam f1tv
+rules/custom/*.yaml     自建清单，包括 AI、Microsoft、Steam、F1TV 与防回环进程
 templates/*.tpl         sing-box 配置和 Sub-Store 脚本模板
 lib/grouping.mjs        纯函数：地区识别 + 策略组成员
 build/*.mjs             抓取 / 解析 / 构建规则集 / 渲染 / 校验 / 冒烟

@@ -27,6 +27,7 @@ for tool in curl git rsync sing-box systemctl tar jq; do
     command -v "$tool" >/dev/null 2>&1 || echo "[WARN] 找不到 $tool，相关功能会失败（dnf/yum install ...）" >&2
 done
 
+install -o root -g root -m 600 "$HERE/sbc-sensitive.jq" "$BIN/sbc-sensitive.jq" || die "安装敏感服务校验规则失败"
 for s in $SCRIPTS; do
     src="$HERE/$s"
     [ -f "$src" ] || die "缺少 $src（请在 server/ 目录里执行）"

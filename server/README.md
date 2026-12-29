@@ -13,6 +13,8 @@
 
 ## 清单
 
+更新与切换脚本共用同目录下的 `sbc-sensitive.jq` 校验 AI 和 F1TV 的分流目标。使用安装脚本同步部署这三个文件。
+
 | 文件 | 做什么 |
 |---|---|
 | `defaults/sbc-update` | 装到 `/etc/default/sbc-update`（**600 root:root**，含 token，只有 root 可读）：主订阅源为服务器专用自适应文件（`…/api/file/singbox-server`，`redirect=1`）；`singbox-server-ipv4` 仅作为旧 IPv4 兼容入口，由 `sbc-switch.sh ipv4` 按需使用 |
@@ -173,15 +175,31 @@ systemctl is-active sbc-sync-dist.service sbc-update.service && exit 1
 cp -a "$bin" sing-box.old
 cp -a "$cfg" config.old
 cp -a "$site" site.old
+mkdir -m 700 stash.old
+if test -d /var/lib/sbc-update; then
+  cp -a /var/lib/sbc-update/. stash.old/
+fi
+if test -f /etc/default/sbc-switch; then
+  cp -a /etc/default/sbc-switch mode.old
+fi
+MODE=adaptive
+if test -f mode.old; then . ./mode.old; fi
 install -m 755 "$pkg/sing-box" "$bin.new"
 mv -f "$bin.new" "$bin"
 /usr/local/bin/sbc-sync-dist.sh
 SBC_SING_BOX="$bin" /usr/local/bin/sbc-update.sh
+# 强制 IPv4 模式下更新脚本只暂存自适应配置，另拉并激活新版 IPv4 文件。
+case "$MODE" in
+  ipv4|6) SBC_SING_BOX="$bin" /usr/local/bin/sbc-switch.sh ipv4 ;;
+esac
+jq -e 'any(.inbounds[]; .type == "tun" and .auto_redirect == true)
+  and ([.route.rules[] | select(.action == "bypass")] |
+    length == 2 and all(has("outbound") | not) and
+    (map(.rule_set) | sort) == ["lancidr","proxy-apps"])' "$cfg"
 "$bin" check -c "$cfg"
 systemctl restart sing-box
 systemctl is-active sing-box
 journalctl -u sing-box -n 60 --no-pager
-jq '.route.rules[] | select(.action == "bypass")' "$cfg"
 ```
 
 确认没有 FATAL，测试宿主与容器的直连、代理和 DNS。服务器文件使用 `redirect=1`，TUN 启用 `auto_redirect`，只有 `proxy-apps` 与 `lancidr` 改成不带 outbound 的 `bypass`。实际转发需在 Linux 上验证。桌面端省略该参数。`ipv4=1` 可叠加。EasyTier 的 `10.126.126.0/24` 与 `100.100.100.101/32` 绕过 TUN，`et.net` 优先交给该 MagicDNS。验证通过后用 `systemctl start sbc-sync-dist.timer sbc-update.timer` 恢复原先在用的定时器。
@@ -191,11 +209,14 @@ jq '.route.rules[] | select(.action == "bypass")' "$cfg"
 ```bash
 set -eu
 cd "$backup"
-test -x sing-box.old && test -s config.old && test -d site.old || exit 1
+test -x sing-box.old && test -s config.old && test -d site.old && test -d stash.old || exit 1
 systemctl stop sbc-sync-dist.timer sbc-update.timer sing-box
 install -m 755 sing-box.old "$bin.old"
 mv -f "$bin.old" "$bin"
 rsync -a --delete site.old/ /data/nginx/html/sbc/
+mkdir -p /var/lib/sbc-update
+rsync -a --delete stash.old/ /var/lib/sbc-update/
+if test -f mode.old; then cp -a mode.old /etc/default/sbc-switch; fi
 install -o root -g sing-box -m 640 config.old /etc/sing-box/config.json
 "$bin" check -c /etc/sing-box/config.json
 systemctl start sing-box

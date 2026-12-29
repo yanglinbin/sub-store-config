@@ -211,9 +211,7 @@ async function buildConfig(name, { ipv4 = false, redirect = true } = {}) {
   });
   cfg.experimental.clash_api = { external_controller: '127.0.0.1:19090' };
   cfg.experimental.cache_file = {
-    enabled: true,
-    store_fakeip: true,
-    store_dns: true,
+    ...cfg.experimental.cache_file,
     path: join(tmp, `${name}.cache.db`),
   };
   cfg.log = { level: 'debug', timestamp: false };
@@ -388,7 +386,7 @@ async function main() {
   assert.ok(empty(aaaaDual), `双栈代理域名 AAAA 应空答，实际 ${JSON.stringify(aaaaDual)}`);
   const directAaaaDual = await waitDns('sub-store.yilabao.top', 'AAAA', hasV6Target, 6000);
   assert.ok(hasV6Target(directAaaaDual), '双栈直连域名应保留真实 AAAA');
-  const unknownAaaaDual = await waitDns('unknown.invalid', 'AAAA', empty, 6000);
+  const unknownAaaaDual = await waitDns('example.com', 'AAAA', empty, 6000);
   assert.ok(empty(unknownAaaaDual), '双栈未命中域名 AAAA 应空答');
   const aDual = await dns('www.googleapis.com', 'A');
   assert.ok(fake4(aDual), '双栈 A 仍走 FakeIP v4');
@@ -429,9 +427,9 @@ async function main() {
   // 4) 切网回纯 IPv4
   removeClientV6();
   await sleep(1200);
-  const switched = await waitDns('www.googleapis.com', 'AAAA', empty, 6000);
+  const switched = await waitDns('sub-store.yilabao.top', 'AAAA', empty, 6000);
   assert.ok(empty(switched), '移除全局 IPv6 后 AAAA 应重新变为空答');
-  const switchedMeasure = await dns('www.googleapis.com', 'AAAA');
+  const switchedMeasure = await dns('sub-store.yilabao.top', 'AAAA');
   assert.ok(switchedMeasure.elapsed < 700, `纯 v4 重新判断应快速（不再探针），实际 ${pct(switchedMeasure.elapsed)}`);
   const aAfterSwitch = await dns('www.googleapis.com', 'A');
   assert.ok(fake4(aAfterSwitch), '切回纯 v4 后 A 仍正常');
