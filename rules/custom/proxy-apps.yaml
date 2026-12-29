@@ -73,3 +73,7 @@ process_name:
   - Surge%202
   - Surge%203
   - Surge%204
+  - easytier-core
+  - easytier-core.exe
+  - easytier-gui
+  - easytier-gui.exe

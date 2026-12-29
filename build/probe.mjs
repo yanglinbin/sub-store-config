@@ -81,13 +81,5 @@ if (process.argv[1] && process.argv[1].endsWith('probe.mjs')) {
     for (const p of sb.problems) console.error('✖ sing-box:', p);
   }
 
-  const { probeMihomo } = await import('./probe-mihomo.mjs');
-  const mh = await probeMihomo();
-  if (mh.ok) console.log(`✔ mihomo 冒烟通过${mh.skipped ? '（' + mh.skipped + '，已跳过）' : '（mihomo -t）'}`);
-  else {
-    failed = true;
-    for (const p of mh.problems) console.error('✖ mihomo:', p);
-  }
-
   if (failed) process.exitCode = 1;
 }

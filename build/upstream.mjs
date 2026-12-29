@@ -2,4 +2,3 @@
 const GEOIP_BASE = 'https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release';
 
 export const geoipSrs = (category) => `${GEOIP_BASE}/srs/${category}.srs`;
-export const geoipMrs = (category) => `${GEOIP_BASE}/mrs/${category}.mrs`;

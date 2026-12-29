@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// 隔离运行探测：在 Linux network namespace 里真跑 sing-box 1.14.x，验证
+// 隔离运行探测：在 Linux network namespace 里真跑 sing-box 1.15，验证
 //   - 纯 IPv4：AAAA 直接空答、不触发 v6 探针、IPv6 字面量被 reject
-//   - 正常双栈：地址门 + v6-probe 通过，代理域名/直连域名保留真实或 FakeIP IPv6
+//   - 正常双栈：地址门 + v6-probe 通过，直连域名保留真实 IPv6，代理及未知域名 AAAA 空答
 //   - IPv6 黑洞（接口有全局地址 + 默认路由，但 v6 DNS 不响应）：AAAA 超时后空答回退
 //   - 切网：加/删 v6 地址、黑洞恢复后重新判断（disable_cache）
-//   - A/AAAA、FakeIP v4/v6、节点域名解析（local-dns，无环）、直连与代理
+//   - A/AAAA、FakeIP v4、节点域名解析（local-dns，无环）、直连与代理
 //   - 旧 ipv4=1 入口：双栈环境下仍强制只跑 IPv4
 //
 // 需要 Linux + root（用于 ip netns）；在 macOS / 非 root 下会明确 SKIP。
@@ -175,7 +175,12 @@ async function buildConfig(name, { ipv4 = false, redirect = true } = {}) {
 
   // 保留生成脚本的服务器入口断言（之后替换成探测用 mixed）
   const generatedTun = cfg.inbounds.find((i) => i.type === 'tun');
-  if (redirect) assert.equal(generatedTun.auto_redirect, true, 'redirect=1 应注入 auto_redirect');
+  if (redirect) {
+    assert.equal(generatedTun.auto_redirect, true, 'redirect=1 应注入 auto_redirect');
+    const serverFile = join(tmp, `${name}-server.json`);
+    writeFileSync(serverFile, JSON.stringify(cfg));
+    execFileSync('sing-box', ['check', '-c', serverFile], { stdio: 'inherit' });
+  }
 
   cfg.inbounds = [{ type: 'mixed', tag: 'mixed-in', listen: '127.0.0.1', listen_port: 17890 }];
   cfg.route.rule_set = cfg.route.rule_set.map((ruleSet) => {
@@ -256,7 +261,6 @@ async function waitDns(name, type, predicate, timeout = 6000) {
 }
 
 const fake4 = (r) => !r.error && r.answers.some((a) => a.startsWith('198.18.') || a.startsWith('198.19.'));
-const fake6 = (r) => !r.error && r.answers.some((a) => a.startsWith('fc00:'));
 const empty = (r) => !r.error && r.answers.length === 0;
 const hasV6Target = (r) => !r.error && r.answers.includes('2001:db8:1::1');
 
@@ -380,12 +384,12 @@ async function main() {
   addClientV6();
   await sleep(1300);
   clearUpstream();
-  const aaaaDual = await waitDns('www.googleapis.com', 'AAAA', fake6, 6000);
-  assert.ok(fake6(aaaaDual), `双栈代理域名 AAAA 应分配 FakeIP v6，实际 ${JSON.stringify(aaaaDual)}`);
+  const aaaaDual = await waitDns('www.googleapis.com', 'AAAA', empty, 6000);
+  assert.ok(empty(aaaaDual), `双栈代理域名 AAAA 应空答，实际 ${JSON.stringify(aaaaDual)}`);
   const directAaaaDual = await waitDns('sub-store.yilabao.top', 'AAAA', hasV6Target, 6000);
   assert.ok(hasV6Target(directAaaaDual), '双栈直连域名应保留真实 AAAA');
-  const unknownAaaaDual = await waitDns('example.com', 'AAAA', hasV6Target, 6000);
-  assert.ok(hasV6Target(unknownAaaaDual), '双栈未命中域名应保留真实 AAAA');
+  const unknownAaaaDual = await waitDns('unknown.invalid', 'AAAA', empty, 6000);
+  assert.ok(empty(unknownAaaaDual), '双栈未命中域名 AAAA 应空答');
   const aDual = await dns('www.googleapis.com', 'A');
   assert.ok(fake4(aDual), '双栈 A 仍走 FakeIP v4');
   assert.ok(
@@ -393,13 +397,10 @@ async function main() {
     '双栈 AAAA 应先经过 v6-probe 真实 IPv6 往返',
   );
 
-  const fake6Addr = aaaaDual.answers.find((a) => a.startsWith('fc00:'));
-  res = await fetchViaProxy(`http://[${fake6Addr}]:8080/`);
-  assert.equal(res.status, 200, `双栈 FakeIP v6 应可经节点访问：${JSON.stringify(res)}`);
   res = await fetchViaProxy('http://[2001:db8:1::1]:8080/');
   assert.equal(res.status, 200, `双栈应保留可用 IPv6 直连：${JSON.stringify(res)}`);
   assert.ok(res.body.includes('ok:2001:db8:1::1'), `直连 IPv6 应到达 v6 origin，实际 ${res.body}`);
-  console.log('✔ 正常双栈：优先 IPv4，代理 FakeIP v6 与直连真实 IPv6 均可用');
+  console.log('✔ 正常双栈：优先 IPv4，代理 AAAA 空答，直连保留真实 IPv6');
 
   // 3) IPv6 黑洞（有地址、有默认路由，但 v6 DNS 不响应）
   writeFileSync(blackholeFile, '1');
@@ -421,8 +422,8 @@ async function main() {
 
   rmSync(blackholeFile, { force: true });
   await sleep(100);
-  const recovered = await waitDns('www.googleapis.com', 'AAAA', fake6, 4000);
-  assert.ok(fake6(recovered), 'IPv6 恢复后应重新通过探针并恢复 FakeIP v6');
+  const recovered = await waitDns('sub-store.yilabao.top', 'AAAA', hasV6Target, 4000);
+  assert.ok(hasV6Target(recovered), 'IPv6 恢复后应重新通过探针并恢复直连 AAAA');
   console.log('✔ IPv6 黑洞：有地址无连通时 AAAA 超时回退；恢复后自动重新判断');
 
   // 4) 切网回纯 IPv4

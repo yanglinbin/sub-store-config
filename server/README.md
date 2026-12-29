@@ -135,6 +135,74 @@ sudo /usr/local/bin/sbc-update.sh
 | 备份清单 | `ls -1t /etc/sing-box/config.json.bak.*`（只保留最近 3 份） |
 | 静态目录直接看 | `ls /data/nginx/html/sbc`、`curl -I https://sub-store.yilabao.top/sbc/build-info.json` |
 
+## 升级 sing-box
+
+保留宿主机 systemd 和 `User=sing-box`。先从仓库根目录运行 `sudo ./server/install.sh` 更新脚本，尤其是识别合并 AI 标签的更新和切换脚本。确认新版 dist 已发布、Sub-Store 的模板和脚本同版。安排维护窗口并保留独立的服务器控制台连接。
+
+在 root Bash 中执行。先核对 `ExecStart` 指向下方 `bin`，如路径不同请按实际路径设置。备份目录含订阅密钥，应仅允许 root 访问。
+
+```bash
+set -euo pipefail
+systemctl show sing-box -p ExecStart -p User
+bin=$(readlink -f "$(command -v sing-box)")
+cfg=/etc/sing-box/config.json
+site=/data/nginx/html/sbc
+backup=$(mktemp -d /root/sbc-upgrade.XXXXXXXX)
+echo "记录回滚目录 $backup 和程序路径 $bin"
+cd "$backup"
+version=1.15.0-beta.6
+case "$(uname -m)" in
+  x86_64) arch=amd64 ;;
+  aarch64) arch=arm64 ;;
+  *) exit 1 ;;
+esac
+pkg="sing-box-$version-linux-$arch"
+url="https://github.com/SagerNet/sing-box/releases/download/v$version"
+curl -fL --retry 3 "$url/$pkg.tar.gz" -o "$pkg.tar.gz"
+sha256sum "$pkg.tar.gz"
+```
+
+与官方发布页的相应架构 SHA-256 核对一致后继续。记录原来启用的定时器，维护期间暂停同步和更新，确认两个 service 均已结束。
+
+```bash
+tar -xzf "$pkg.tar.gz" "$pkg/sing-box"
+"$pkg/sing-box" version
+"$pkg/sing-box" check -c "$cfg"
+systemctl stop sbc-sync-dist.timer sbc-update.timer
+systemctl is-active sbc-sync-dist.service sbc-update.service && exit 1
+cp -a "$bin" sing-box.old
+cp -a "$cfg" config.old
+cp -a "$site" site.old
+install -m 755 "$pkg/sing-box" "$bin.new"
+mv -f "$bin.new" "$bin"
+/usr/local/bin/sbc-sync-dist.sh
+SBC_SING_BOX="$bin" /usr/local/bin/sbc-update.sh
+"$bin" check -c "$cfg"
+systemctl restart sing-box
+systemctl is-active sing-box
+journalctl -u sing-box -n 60 --no-pager
+jq '.route.rules[] | select(.action == "bypass")' "$cfg"
+```
+
+确认没有 FATAL，测试宿主与容器的直连、代理和 DNS。服务器文件使用 `redirect=1`，TUN 启用 `auto_redirect`，只有 `proxy-apps` 与 `lancidr` 改成不带 outbound 的 `bypass`。实际转发需在 Linux 上验证。桌面端省略该参数。`ipv4=1` 可叠加。EasyTier 的 `10.126.126.0/24` 与 `100.100.100.101/32` 绕过 TUN，`et.net` 优先交给该 MagicDNS。验证通过后用 `systemctl start sbc-sync-dist.timer sbc-update.timer` 恢复原先在用的定时器。
+
+任一步失败时停止升级。若已替换程序，用记录的目录和路径重新设置 `backup`、`bin`，确认备份齐全后执行以下回滚。同步目录会恢复为备份快照。先保持定时器停用，待发布源与旧版兼容再恢复。
+
+```bash
+set -eu
+cd "$backup"
+test -x sing-box.old && test -s config.old && test -d site.old || exit 1
+systemctl stop sbc-sync-dist.timer sbc-update.timer sing-box
+install -m 755 sing-box.old "$bin.old"
+mv -f "$bin.old" "$bin"
+rsync -a --delete site.old/ /data/nginx/html/sbc/
+install -o root -g sing-box -m 640 config.old /etc/sing-box/config.json
+"$bin" check -c /etc/sing-box/config.json
+systemctl start sing-box
+systemctl is-active sing-box
+journalctl -u sing-box -n 40 --no-pager
+```
+
 ## Sub-Store 容器与日志限额
 
 Sub-Store 以独立容器跑在 `sub_store_net` 里（nginx 容器也在这个网络内，反向代理到 `sub-store`）：
@@ -150,41 +218,63 @@ Sub-Store 以独立容器跑在 `sub_store_net` 里（nginx 容器也在这个�
 
 **2026-12-20 已按此重建容器并启用日志限额**，此前无上限累积的约 1.5G 旧日志已清理。
 
-日后重建时日志限额参数必须带上；敏感环境变量从原容器 `docker inspect sub-store` 抄，不要写进仓库：
+升级前确认备份可用。下面用 root Bash 保存旧容器和数据快照，按日期和镜像 ID 生成可追踪的本地 tag。核对环境变量与端口、挂载、网络，保留自定义参数。环境文件含敏感值，不要提交或写入日志。
 
 ```bash
-# 先查看原容器的环境变量（尤其 SUB_STORE_FRONTEND_BACKEND_PATH）再删旧容器
-sudo docker inspect sub-store --format '{{range .Config.Env}}{{println .}}{{end}}'
-
-sudo docker rm -f sub-store
-sudo docker run -d --name sub-store --restart unless-stopped \
-  --network sub_store_net \
+set -euo pipefail
+umask 077
+work=$(mktemp -d /root/sub-store-upgrade.XXXXXXXX)
+cd "$work"
+echo "记录回滚目录 $work"
+docker inspect sub-store > old.json
+jq -r '.[0].Config.Env[] | select(startswith("SUB_STORE_") or startswith("TIME_ZONE="))' old.json > env
+docker pull xream/sub-store:latest
+id=$(docker image inspect xream/sub-store:latest --format '{{.Id}}')
+tag="xream/sub-store:$(date +%Y%m%d)-${id:7:12}"
+docker tag "$id" "$tag"
+docker image inspect "$tag" --format '{{.Id}} {{json .RepoDigests}}' > image.txt
+echo "$tag" >> image.txt
+docker stop sub-store
+cp -a /data/sub-store-data data.old
+docker rename sub-store sub-store-old
+docker run -d --name sub-store --restart unless-stopped \
+  --network sub_store_net --env-file env \
   --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
-  -v /data/sub-store-data:/opt/app/data \
-  -e TIME_ZONE=Asia/Shanghai \
-  -e SUB_STORE_BACKEND_SYNC_CRON='55 23 * * *' \
-  -e SUB_STORE_CORS_ALLOWED_ORIGINS='https://sub-store.yilabao.top' \
-  -e SUB_STORE_DOCKER=true \
-  -e SUB_STORE_FRONTEND_BACKEND_PATH='<同原容器，见 docker inspect>' \
-  xream/sub-store:20261021
+  -v /data/sub-store-data:/opt/app/data "$tag"
+docker inspect sub-store --format '{{.Config.Image}} {{json .HostConfig.LogConfig}}'
+docker logs --tail 30 sub-store
 ```
 
-镜像自带的 Entrypoint/Cmd 已包含 `SUB_STORE_FRONTEND_PATH` 与 `SUB_STORE_DATA_BASE_PATH`，无需额外覆盖。
+从前端检查订阅、文件和脚本，验证 `singbox-server` 能生成可用配置。把 `image.txt` 中的 tag、镜像 ID、摘要和升级时间记入运维日志，更新上表。验证前保留旧容器，注意旧容器的自动重启策略，避免两个实例同时写入数据目录。
+
+若新容器启动或数据验证失败，先停止并移走新容器，然后恢复数据快照与旧容器。仅在旧容器已改名后执行。
+
+```bash
+cd "$work"
+docker inspect sub-store-old >/dev/null
+if docker inspect sub-store >/dev/null 2>&1; then
+  docker stop sub-store
+  docker rename sub-store sub-store-failed
+fi
+rsync -a --delete data.old/ /data/sub-store-data/
+docker rename sub-store-old sub-store
+docker start sub-store
+```
 
 ## 自托管规则集
 
 - 仓库变量 `RULES_BASE_URL = https://sub-store.yilabao.top/sbc` → CI 构建时 `BASE_URL` 用它，
-  客户端配置里的 `rule_set.url` / `rule-provider.url` 全部指向自己域名，数量随模块自动增长。
+  客户端配置里的 `rule_set.url` 全部指向自己域名，当前为 14 个合并规则集，MIN_SRS=14。
 - 因此 `sbc-sync-dist.sh` 必须跑在**构建之后**。定时器按**服务器本地时间**：04:40 同步 dist、05:00 拉配置；
   CI 的日构建是 04:00 UTC（服务器 UTC+8 时＝当天 12:00），push 后可手动 `systemctl start sbc-sync-dist.service` 立刻生效。
 - `sbc-sync-dist.sh` 在 `rsync` 前读取 `build-info.json` 与 `singbox/template.json`，逐项确认该基址下的规则文件存在、非空、
   可读且位于 `singbox/rules/` 安全路径内；任何一项不通过都保留旧版静态目录，避免模板先引用 404 文件。
-- 规则集有 `update_interval: 1d` 本地缓存（`/var/lib/sing-box/cache.db`）：同步新 `dist` 后仅重启 sing-box 可能复用旧规则集，
+- 规则集采用默认的一天更新周期和本地缓存（`/var/lib/sing-box/cache.db`）：同步新 `dist` 后仅重启 sing-box 可能复用旧规则集，
   应核对 `journalctl -u sing-box` 里 `updated rule-set` 是否覆盖全部模板引用；需要立即生效时，先备份并移走 `cache.db`（含 FakeIP 映射）
   再重启，确认全部规则集重新加载且日志无 `FATAL`。本次 2026-12-21 优化同步即按此流程处理。
-- 静态站点挂了不会让客户端起不来：`.srs` 有 `cache_file` / `interval: 86400` 本地缓存；
+- 静态站点挂了不会让客户端起不来：`.srs` 有 `cache_file` 本地缓存；
   真出事可把 `RULES_BASE_URL` 改回 jsDelivr 的 `https://cdn.jsdelivr.net/gh/yanglinbin/sub-store-config@dist` 重跑 CI。
-- Sub-Store 里 `clash` / `singbox` 两个文件的模板与脚本 URL 也已指向自己域名，
+- Sub-Store 里 `singbox-server` / `singbox` 两个文件的模板与脚本 URL 也已指向自己域名，
   `singbox` 使用**直连变体** `template.json`（规则集就在本机 nginx，不需要经代理下载），
   因此 sing-box 启动不再依赖「节点必须活着」。
 

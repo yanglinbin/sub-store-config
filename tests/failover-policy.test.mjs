@@ -19,7 +19,6 @@ test('地区 url-test 只含同地区节点，跨区只能手动选', () => {
   const defs = buildGroupDefs({
     names,
     regions,
-    style: 'singbox',
     aiGroup: true,
   });
   const byName = Object.fromEntries(defs.map((d) => [d.name, d]));
@@ -34,7 +33,6 @@ test('AI/F1TV 的自动首选地区没有节点时退到 proxies，不静默 DIR
   const defs = buildGroupDefs({
     names: ['🇭🇰Hong Kong 01'],
     regions,
-    style: 'singbox',
     aiGroup: true,
   });
   const byName = Object.fromEntries(defs.map((d) => [d.name, d]));
@@ -94,7 +92,7 @@ test('AI selector 只引用存在的地区组，按美国→新加坡→日本�
     { names: ['🇭🇰HK 01'], default: 'proxies', order: [] },
   ];
   for (const c of cases) {
-    const defs = buildGroupDefs({ names: c.names, regions, style: 'singbox', aiGroup: true });
+    const defs = buildGroupDefs({ names: c.names, regions, aiGroup: true });
     const ai = defs.find((d) => d.name === 'ai');
     assert.equal(ai.default, c.default);
     assert.deepEqual(ai.members.slice(0, c.order.length), c.order);
@@ -110,7 +108,6 @@ test('手动选择保留：AI 成员含所有存在的地区组、proxies 和 DI
   const defs = buildGroupDefs({
     names: ['🇭🇰HK 01', '🇺🇸US 01', '🇸🇬SG 01', '🇯🇵JP 01'],
     regions,
-    style: 'singbox',
     aiGroup: true,
   });
   const ai = defs.find((d) => d.name === 'ai');
@@ -123,7 +120,6 @@ test('地区 url-test 内部仍按配置测速，但 AI selector 本身没有自
   const defs = buildGroupDefs({
     names: ['🇭🇰HK 01', '🇭🇰HK 02', '🇺🇸US 01', '🇸🇬SG 01', '🇯🇵JP 01'],
     regions,
-    style: 'singbox',
     aiGroup: true,
   });
   const byName = Object.fromEntries(defs.map((d) => [d.name, d]));

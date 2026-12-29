@@ -1,4 +1,4 @@
-/** clash 规则行 ↔ 内部条目（Entry）↔ 两端产物 的转换 */
+/** clash 规则行 ↔ 内部条目（Entry）↔ sing-box 产物 的转换 */
 
 /** clash 类型名 → sing-box headless 字段名 */
 const FIELD_OF = {
@@ -11,7 +11,7 @@ const FIELD_OF = {
   'PROCESS-NAME': 'process_name',
 };
 
-/** 反向：headless 字段 → clash 类型名（写 mihomo payload 用） */
+/** 反向：headless 字段 → clash 类型名 */
 const TYPE_OF = {
   domain: 'DOMAIN',
   domain_suffix: 'DOMAIN-SUFFIX',
@@ -21,7 +21,7 @@ const TYPE_OF = {
   process_name: 'PROCESS-NAME',
 };
 
-/** headless 字段的固定输出顺序（同一字段一条 rule） */
+/** headless 字段的固定输出顺序 */
 const FIELD_ORDER = [
   'domain',
   'domain_suffix',
@@ -35,6 +35,7 @@ const FIELD_ORDER = [
 const FIELDS_OF_BEHAVIOR = {
   domain: ['domain', 'domain_suffix', 'domain_keyword', 'domain_regex'],
   ipcidr: ['ip_cidr'],
+  process: ['process_name'],
   classical: FIELD_ORDER,
 };
 
@@ -118,7 +119,7 @@ export function normalizeCustom(obj, behavior) {
   return entries;
 }
 
-/** Entry[] → sing-box source rule-set：一个字段一条 rule（rules 之间为 OR）。 */
+/** Entry[] → sing-box source rule-set：精确域名和后缀共享一棵树，其他字段独立（rules 之间为 OR）。 */
 export function toHeadless(entries, version = 3) {
   const buckets = new Map();
   for (const { type, value } of entries) {
@@ -128,43 +129,17 @@ export function toHeadless(entries, version = 3) {
     list.push(value);
     buckets.set(field, list);
   }
-  const rules = [];
+  const domains = {};
+  for (const field of ['domain', 'domain_suffix']) {
+    if (buckets.has(field)) domains[field] = buckets.get(field);
+    buckets.delete(field);
+  }
+  const rules = Object.keys(domains).length ? [domains] : [];
   for (const field of FIELD_ORDER) {
     const values = buckets.get(field);
     if (values && values.length > 0) rules.push({ [field]: values });
   }
   return { version, rules };
-}
-
-/** Entry[] → mihomo rule-provider payload 行（保持 clash 类型名，供 classical 行为用）。 */
-export function toMihomoLines(entries) {
-  return entries.map(({ type, value }) => `${type},${value}`);
-}
-
-/**
- * Entry[] → mihomo rule-provider 的 payload 条目，形态随 behavior 变化：
- *  - domain：`DOMAIN-SUFFIX` → `+.x`，`DOMAIN` → `x`（关键词/正则/进程在该行为下无法表达，直接抛错）
- *  - ipcidr：裸 CIDR
- *  - classical：完整规则行
- */
-export function toMihomoPayload(entries, behavior) {
-  if (behavior === 'classical') return toMihomoLines(entries);
-  if (behavior === 'ipcidr') {
-    return entries.map(({ type, value }) => {
-      if (type !== 'IP-CIDR' && type !== 'IP-CIDR6') {
-        throw new Error(`ipcidr 行为不支持条目类型: ${type},${value}`);
-      }
-      return value;
-    });
-  }
-  if (behavior === 'domain') {
-    return entries.map(({ type, value }) => {
-      if (type === 'DOMAIN-SUFFIX') return `+.${value}`;
-      if (type === 'DOMAIN') return value;
-      throw new Error(`domain 行为不支持条目类型: ${type},${value}（改用 classical）`);
-    });
-  }
-  throw new Error(`behavior 非法: ${behavior}`);
 }
 
 /** 按 `type + 空格 + value` 去重，保持首次出现顺序。 */

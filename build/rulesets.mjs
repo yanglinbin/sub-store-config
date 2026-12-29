@@ -1,12 +1,13 @@
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mergeOrder } from './merge-order.mjs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'yaml';
-import { parseClashText, normalizeCustom, dedupe, toHeadless, toMihomoPayload } from './parse.mjs';
+import { parseClashText, normalizeCustom, dedupe, toHeadless } from './parse.mjs';
 import { excludeIpCidrEntries } from './cidr.mjs';
 import { dedupeDomainEntries } from './domain-dedupe.mjs';
 
 /** behavior → 无类型纯值的默认 clash 类型（geoip 的 text/*.txt 是裸 CIDR） */
-const DEFAULT_TYPE_OF = { domain: 'DOMAIN', ipcidr: 'IP-CIDR', classical: 'DOMAIN' };
+const DEFAULT_TYPE_OF = { domain: 'DOMAIN', ipcidr: 'IP-CIDR', process: 'PROCESS-NAME', classical: 'DOMAIN' };
 const DNS_DOMAIN_TYPES = new Set(['DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'DOMAIN-REGEX']);
 
 /** 从 mixed/classical 规则中提取纯域名视图，供 DNS 规则引用，避免 IP/进程条件进入 DNS 匹配。 */
@@ -51,12 +52,6 @@ export async function buildRuleSet(name, mod, { rootDir = process.cwd(), fetcher
   return { name, behavior: mod.behavior, entries: dedupe(entries) };
 }
 
-/**
- * 按 order 顺序把每个模块写成两端产物：
- *   dist/singbox/rules/<name>.json  （source v3，一个字段一条 rule）
- *   dist/mihomo/rules/<name>.list   （clash 行）
- * 返回写出的相对路径数组。
- */
 export async function writeRuleSets({
   modules,
   order,
@@ -66,12 +61,9 @@ export async function writeRuleSets({
 }) {
   const dist = isAbsolute(distDir) ? distDir : resolve(rootDir, distDir);
   const jsonDir = join(dist, 'singbox/rules');
-  const listDir = join(dist, 'mihomo/rules');
   // 先清掉上一次的产物，避免 order 删模块后留下孤儿文件
   rmSync(jsonDir, { recursive: true, force: true });
-  rmSync(listDir, { recursive: true, force: true });
   mkdirSync(jsonDir, { recursive: true });
-  mkdirSync(listDir, { recursive: true });
 
   const written = [];
   const done = new Set();
@@ -117,23 +109,19 @@ export async function writeRuleSets({
     earlierByTarget.set(target, previous.concat(current));
   }
 
-  // 第四趟：按 order 写盘
-  for (const entry of order) {
-    if (alreadyWritten(entry.module, written)) continue;
-    const mod = modules[entry.module];
-    if (!mod) throw new Error(`order 引用了不存在的模块: ${entry.module}`);
-    if (mod.kind === 'remote') continue; // IP 类直接引官方产物，不落盘
-    const ruleSet = built.get(entry.module);
-    if (!ruleSet) throw new Error(`模块 "${entry.module}" 没有构建产物`);
-    const entries = ruleSet.entries;
+  let builtEntries = 0;
+  for (const entry of mergeOrder(order, modules)) {
+    if (written.includes(`singbox/rules/${entry.module}.json`)) continue;
+    const mod = modules[entry.members[0]];
+    if (mod.kind === 'remote') continue;
+    const entries = entry.members.length === 1
+      ? built.get(entry.module).entries
+      : dedupe(entry.members.flatMap(name => built.get(name).entries));
+    builtEntries += entries.length;
 
     writeFileSync(join(jsonDir, `${entry.module}.json`), JSON.stringify(toHeadless(entries), null, 2) + '\n');
 
-    // mihomo 用 format: text 读取：一行一条，无 YAML 包装。
-    // 相比 yaml 格式，省掉几十万条带引号字符串的反序列化（实测解析耗时相差约 27 倍）
-    const payload = toMihomoPayload(entries, mod.behavior);
-    writeFileSync(join(listDir, `${entry.module}.list`), payload.join('\n') + '\n');
-    written.push(`singbox/rules/${entry.module}.json`, `mihomo/rules/${entry.module}.list`);
+    written.push(`singbox/rules/${entry.module}.json`);
 
     if (mod.dnsDomain) {
       writeFileSync(
@@ -143,31 +131,6 @@ export async function writeRuleSets({
       written.push(`singbox/rules/${entry.module}-dns.json`);
     }
   }
-  return written;
-}
-
-/** 写盘去重（同一模块在 order 里只应出现一次，这里只是防御） */
-function alreadyWritten(name, written) {
-  return written.includes(`singbox/rules/${name}.json`);
-}
-
-/**
- * 按模块统计规则条目数：读 dist/mihomo/rules/<模块>.list 的有效行数。
- * kind=remote 的模块直接引用官方产物、本地不落盘，因此不会出现在结果里。
- */
-export function countEntriesByModule(distDir = 'dist') {
-  const dir = join(distDir, 'mihomo/rules');
-  const byModule = {};
-  for (const file of readdirSync(dir).filter((f) => f.endsWith('.list'))) {
-    const text = readFileSync(join(dir, file), 'utf8');
-    byModule[file.slice(0, -'.list'.length)] = text.split('\n').filter((l) => l.trim() !== '').length;
-  }
-  return byModule;
-}
-
-/** 统计规则条目总数：直接从 mihomo 的 text 产物按行数（编译成 .srs 后 json 会被删掉）。 */
-export function countEntries(distDir = 'dist') {
-  let total = 0;
-  for (const n of Object.values(countEntriesByModule(distDir))) total += n;
-  return total;
+  const moduleEntries = Object.fromEntries([...built].map(([name, set]) => [name, set.entries.length]));
+  return { files: written, moduleEntries, builtEntries };
 }

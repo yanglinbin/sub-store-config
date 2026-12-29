@@ -1,7 +1,7 @@
-# 模块定义：唯一上游 = Loyalsoldier/clash-rules；自建清单只有 microsoft / steam / f1tv
-#   sources → clash-rules 文本（CI 构建时抓取并转成两端产物）
+# 模块定义：唯一上游 = Loyalsoldier/clash-rules
+#   sources → clash-rules 文本（CI 构建时抓取并转成sing-box 规则集）
 #   custom  → rules/custom/*.yaml（本仓库维护）
-#   behavior→ domain | ipcidr | classical（决定 mihomo rule-provider 类型）
+#   behavior→ domain | ipcidr | process | classical
 #   dns_domain → classical 模块额外派生纯域名视图，供 DNS 规则使用（不把 IP/进程条件带入 DNS）
 
 # ============ 上游（clash-rules） ============
@@ -33,7 +33,7 @@ gfw:                # 含 google.cn / google.com / youtube.com 等 251 条 Googl
   sources: ["https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/gfw.txt"]
   dedupe: same-target
 proxy-apps:                 # 代理/隧道客户端 → 直连（防回环）
-  behavior: classical
+  behavior: process
   custom: rules/custom/proxy-apps.yaml
 cncidr:
   behavior: ipcidr
@@ -86,14 +86,14 @@ direct-pinned:      # direct 与 proxy 的重复项：上游两张表自相矛�
   derive:
     intersect: [direct, proxy]
 microsoft:
-  behavior: classical
-  dns_domain: true
+  behavior: domain
   custom: rules/custom/microsoft.yaml
-steam:
-  behavior: classical
-  dns_domain: true
-  custom: rules/custom/steam.yaml
+steam-ip:
+  behavior: ipcidr
+  custom: rules/custom/steam-ip.yaml
+steam-domain:
+  behavior: domain
+  custom: rules/custom/steam-domain.yaml
 f1tv:
-  behavior: classical
-  dns_domain: true
+  behavior: domain
   custom: rules/custom/f1tv.yaml

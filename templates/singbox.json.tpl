@@ -3,6 +3,7 @@
   "http_clients": [{ "tag": "direct-download" }],
   "dns": {
     "servers": [
+      { "type": "udp", "tag": "easytier-dns", "server": "100.100.100.101" },
       { "type": "https", "tag": "local-dns", "server": "223.5.5.5", "path": "/dns-query" },
       { "type": "https", "tag": "local-dns-2", "server": "doh.pub", "path": "/dns-query", "domain_resolver": "local-dns-udp" },
       { "type": "udp", "tag": "local-dns-udp", "server": "223.6.6.6" },
@@ -31,6 +32,7 @@
       "tag": "tun-in",
       "address": ["10.66.0.1/30", "fdfe:dcba:9876::1/126"],
       "auto_route": true,
+      "route_exclude_address": ["10.126.126.0/24", "100.100.100.101/32"],
       "strict_route": true,
       "mtu": 1400
     },
@@ -53,7 +55,7 @@
     "rules": {{RULES}}
   },
   "experimental": {
-    "cache_file": { "enabled": true, "store_fakeip": true, "store_dns": true },
+    "cache_file": { "enabled": true, "store_fakeip": true, "store_dns": true, "buffer_size": "1MB", "flush_interval": "10s" },
     "clash_api": { "external_controller": "127.0.0.1:9090" }
   }
 }

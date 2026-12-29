@@ -4,8 +4,6 @@ import {
   parseClashText,
   normalizeCustom,
   toHeadless,
-  toMihomoLines,
-  toMihomoPayload,
   dedupe,
 } from '../build/parse.mjs';
 
@@ -46,11 +44,11 @@ test('未知类型必须抛错而不是丢弃', () => {
   assert.throws(() => parseClashText('GEOIP,CN'), /GEOIP/);
 });
 
-test('headless 每个字段独立成一条 rule（AND/OR 语义）', () => {
-  const out = toHeadless(parseClashText('DOMAIN,a.com\nDOMAIN,b.com\nIP-CIDR,1.2.3.0/24'));
+test('headless 合并域名字段并隔离 IP（AND/OR 语义）', () => {
+  const out = toHeadless(parseClashText('DOMAIN,a.com\nDOMAIN,b.com\n+.example.com\nIP-CIDR,1.2.3.0/24'));
   assert.deepEqual(out, {
     version: 3,
-    rules: [{ domain: ['a.com', 'b.com'] }, { ip_cidr: ['1.2.3.0/24'] }],
+    rules: [{ domain: ['a.com', 'b.com'], domain_suffix: ['example.com'] }, { ip_cidr: ['1.2.3.0/24'] }],
   });
 });
 
@@ -67,32 +65,6 @@ test('dedupe 保持顺序且去重', () => {
   assert.deepEqual(
     dedupe(e).map((x) => x.value),
     ['a.com', 'b.com'],
-  );
-});
-
-test('mihomo 行输出保持原类型', () => {
-  assert.deepEqual(toMihomoLines(parseClashText('+.a.com\nIP-CIDR,1.1.1.0/24')), [
-    'DOMAIN-SUFFIX,a.com',
-    'IP-CIDR,1.1.1.0/24',
-  ]);
-});
-
-test('mihomo payload：domain 写 +.x / ipcidr 写裸 CIDR / classical 写规则行', () => {
-  assert.deepEqual(
-    toMihomoPayload(parseClashText('DOMAIN-SUFFIX,a.com\n+.b.com'), 'domain'),
-    ['+.a.com', '+.b.com'],
-  );
-  assert.deepEqual(
-    toMihomoPayload(parseClashText('1.1.1.0/24\n2001:db8::/32', { defaultType: 'IP-CIDR' }), 'ipcidr'),
-    ['1.1.1.0/24', '2001:db8::/32'],
-  );
-  assert.deepEqual(
-    toMihomoPayload(parseClashText('PROCESS-NAME,x.exe\nDOMAIN,c.com'), 'classical'),
-    ['PROCESS-NAME,x.exe', 'DOMAIN,c.com'],
-  );
-  assert.throws(
-    () => toMihomoPayload(parseClashText('DOMAIN-KEYWORD,kw'), 'domain'),
-    /DOMAIN-KEYWORD/,
   );
 });
 

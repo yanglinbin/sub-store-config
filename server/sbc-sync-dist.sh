@@ -13,7 +13,7 @@ REPO="${REPO:-https://github.com/yanglinbin/sub-store-config.git}"
 BR="${BR:-dist}"
 SRC="${SRC:-/opt/sbc-dist}"
 DEST="${DEST:-/data/nginx/html/sbc}"
-MIN_SRS=15   # 数量兜底；权威检查是下方逐项校验模板引用的规则文件
+MIN_SRS=14   # 数量兜底；权威检查是下方逐项校验模板引用的规则文件
 
 die() {
     echo "[FAIL] $*" >&2

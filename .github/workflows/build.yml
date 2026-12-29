@@ -52,9 +52,9 @@ jobs:
 
       - name: 安装 sing-box（校验 + 后续可编 .srs 用）
         run: |
-          curl -fsSL -o sb.tar.gz https://github.com/SagerNet/sing-box/releases/download/v1.14.3/sing-box-1.14.3-linux-amd64.tar.gz
+          curl -fsSL -o sb.tar.gz https://github.com/SagerNet/sing-box/releases/download/v1.15.0-beta.6/sing-box-1.15.0-beta.6-linux-amd64.tar.gz
           tar xzf sb.tar.gz
-          sudo install -m755 sing-box-1.14.3-linux-amd64/sing-box /usr/local/bin/sing-box
+          sudo install -m755 sing-box-1.15.0-beta.6-linux-amd64/sing-box /usr/local/bin/sing-box
           sing-box version
 
       - name: 缓存上游规则（拉不到时兜底，避免 jsdelivr 抖动导致构建失败）
@@ -68,22 +68,7 @@ jobs:
       - run: npm test
       - run: npm run build
 
-      - name: 安装 mihomo 并校验生成的 mihomo 配置
-        run: |
-          set -e
-          V=1.19.33
-          URL="https://github.com/MetaCubeX/mihomo/releases/download/v${V}/mihomo-linux-amd64-v${V}.gz"
-          if curl -fsSL --retry 3 -o mihomo.gz "$URL"; then
-            gunzip -f mihomo.gz
-            sudo install -m755 mihomo /usr/local/bin/mihomo
-            mihomo -v
-            mihomo -t -f dist/mihomo/config.yaml
-            echo "mihomo -t OK"
-          else
-            echo "::warning::mihomo 下载失败，跳过 mihomo -t"
-          fi
-
-      - name: 运行时冒烟（sing-box 真跑本地 rule-set + mihomo -t 校验脚本产物）
+      - name: 运行时冒烟（sing-box 真跑本地 rule-set）
         run: npm run probe
 
       - name: 自适应双栈隔离运行探测（Linux network namespace）

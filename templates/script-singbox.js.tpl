@@ -27,10 +27,16 @@ if (/^(1|true|yes|on)$/i.test(redirect || '')) {
       inbound.auto_redirect = true;
     }
   }
+  for (const rule of config.route?.rules || []) {
+    if (rule.rule_set === 'proxy-apps' || rule.rule_set === 'lancidr') {
+      rule.action = 'bypass';
+      delete rule.outbound;
+    }
+  }
 }
 
 // ipv4=1：旧版强制 IPv4 兼容入口。默认（不传 ipv4）走模板里的自适应双栈：
-// 地址门 + v6-probe 连通性探针决定 AAAA/FakeIP v6，网络切换后由 sing-box 重新判断。
+// 地址门 + v6-probe 连通性探针决定直连 AAAA，网络切换后由 sing-box 重新判断。
 if (/^(1|true|yes|on)$/i.test(ipv4 || '')) {
   for (const inbound of config.inbounds || []) {
     if (inbound.type !== 'tun') continue;
@@ -112,7 +118,6 @@ const tags = nodes.filter((n) => n && n.tag).map((n) => n.tag);
 const defs = buildGroupDefs({
   names: tags,
   regions: REGIONS,
-  style: 'singbox',
   regionExclude: REGION_EXCLUDE,
   urlTest: URLTEST,
   aiGroup: true,
@@ -152,25 +157,5 @@ config.outbounds = [
   ...regionOutbounds,
   ...config.outbounds.filter((o) => groupTags.indexOf(o.tag) === -1),
 ];
-
-// 剔除「目标版本不认的 TLS 字段」：sing-box 1.14 及以前没有 certificate_sha256 /
-// client_certificate_sha256（1.15 才加），而机场的 hysteria2 订阅常带 pinSHA256，
-// Sub-Store 会把它透传成 tls.certificate_sha256 —— 客户端导入时报
-// `decode config: outbounds[N].tls.certificate_sha256: json: unknown field`
-const UNSUPPORTED_TLS_FIELDS = ['certificate_sha256', 'client_certificate_sha256'];
-(function stripUnsupportedTls(node) {
-  if (Array.isArray(node)) {
-    for (const item of node) stripUnsupportedTls(item);
-    return;
-  }
-  if (!node || typeof node !== 'object') return;
-  for (const [key, value] of Object.entries(node)) {
-    if (key === 'tls' && value && typeof value === 'object') {
-      for (const field of UNSUPPORTED_TLS_FIELDS) delete value[field];
-    } else {
-      stripUnsupportedTls(value);
-    }
-  }
-})(config);
 
 $content = JSON.stringify(config, null, 2);

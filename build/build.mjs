@@ -2,8 +2,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadAll } from './load.mjs';
 import { createFetcher } from './fetch.mjs';
-import { writeRuleSets, countEntries, countEntriesByModule } from './rulesets.mjs';
-import { renderMihomo } from './render-mihomo.mjs';
+import { writeRuleSets } from './rulesets.mjs';
 import { renderSingbox } from './render-singbox.mjs';
 import { emitScripts } from './emit-script.mjs';
 import { compileSrs } from './compile-srs.mjs';
@@ -25,10 +24,9 @@ const fetcher = createFetcher({
   onWarn: (url, err) => console.warn(`[warn] 上游拉取失败，使用缓存: ${url} (${err.message})`),
 });
 
-mkdirSync(join(DIST, 'mihomo'), { recursive: true });
 mkdirSync(join(DIST, 'singbox'), { recursive: true });
 
-const rulesetFiles = await writeRuleSets({ modules, order, distDir: DIST, fetcher });
+const { files: rulesetFiles, moduleEntries, builtEntries } = await writeRuleSets({ modules, order, distDir: DIST, fetcher });
 console.log(`[1/5] 规则集 ${rulesetFiles.length} 个文件`);
 
 const srsOk = await compileSrs({ distDir: DIST });
@@ -40,7 +38,6 @@ if (srsOk) {
 }
 console.log(`[2/5] 规则集编译为 .srs: ${srsOk ? '是' : '否（退化为 source json）'}`);
 
-writeFileSync(join(DIST, 'mihomo/config.yaml'), renderMihomo({ regions, order, modules, baseUrl: BASE_URL }));
 writeFileSync(
   join(DIST, 'singbox/template.json'),
   renderSingbox({
@@ -49,14 +46,14 @@ writeFileSync(
     ext: srsOk ? 'srs' : 'json',
   }),
 );
-console.log('[3/5] 两端模板已渲染');
+console.log('[3/5] sing-box 模板已渲染');
 
 const scripts = await emitScripts({ outDir: join(DIST, 'scripts') });
 console.log(`[4/5] 脚本 ${scripts.length} 个`);
 
 const remoteModules = Object.values(modules).filter((m) => m.kind === 'remote').length;
 const derivedModules = Object.values(modules).filter((m) => m.derive).length;
-const moduleEntries = countEntriesByModule(DIST);
+
 // inputs 是上游文本指纹（fetch 层记的 sha256），moduleEntries 是每个模块实际落地多少条
 writeFileSync(
   join(DIST, 'build-info.json'),
@@ -69,7 +66,7 @@ writeFileSync(
         remoteModules,
         derivedModules,
         builtModules: order.length - remoteModules - derivedModules,
-        builtEntries: countEntries(DIST),
+        builtEntries,
         pinnedEntries: moduleEntries['direct-pinned'] ?? 0,
         files: rulesetFiles.length,
       },

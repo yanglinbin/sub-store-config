@@ -1,8 +1,3 @@
-domain_suffix:
-  - steamcontent.com
-  - api.steampowered.com
-  - cm.steampowered.com
-  - steamserver.net
 ip_cidr:
   # 以下为原 40 条 CIDR 的精确并集（17 条），不改变 IP 匹配集合与任何出口。
   - 102.10.125.0/24

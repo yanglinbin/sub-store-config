@@ -51,7 +51,7 @@ test('domain 模块里 custom 写了 ip_cidr 直接失败', async () => {
 test('writeRuleSets 只产出 order 里列出的模块', async () => {
   const root = fixture();
   const distDir = join(root, 'dist');
-  const files = await writeRuleSets({
+  const { files } = await writeRuleSets({
     rootDir: root,
     distDir,
     modules: {
@@ -64,19 +64,15 @@ test('writeRuleSets 只产出 order 里列出的模块', async () => {
       'https://x/b.txt': 'IP-CIDR,1.1.1.0/24',
     }),
   });
-  assert.deepEqual(files.sort(), ['mihomo/rules/a.list', 'singbox/rules/a.json']);
+  assert.deepEqual(files.sort(), ['singbox/rules/a.json']);
   assert.ok(existsSync(join(distDir, 'singbox/rules/a.json')));
-  assert.equal(
-    readFileSync(join(distDir, 'mihomo/rules/a.list'), 'utf8'),
-    'a.com' + String.fromCharCode(10),
-  );
 });
 
 test('kind=remote 的模块不落盘、不抓取', async () => {
   const root = fixture();
   const distDir = join(root, 'dist');
   const fetched = [];
-  const files = await writeRuleSets({
+  const { files } = await writeRuleSets({
     rootDir: root,
     distDir,
     modules: {
@@ -89,7 +85,7 @@ test('kind=remote 的模块不落盘、不抓取', async () => {
     ],
     fetcher: { get: async (u) => { fetched.push(u); return 'DOMAIN,a.com'; } },
   });
-  assert.deepEqual(files.sort(), ['mihomo/rules/a.list', 'singbox/rules/a.json']);
+  assert.deepEqual(files.sort(), ['singbox/rules/a.json']);
   assert.deepEqual(fetched, ['https://x/a.txt']);
   assert.equal(existsSync(join(distDir, 'singbox/rules/alias.json')), false);
 });
@@ -103,36 +99,6 @@ test('十万条级别的上游文件不爆栈（reject.txt 实测 20 万条）',
     { rootDir: root, fetcher: fakeFetcher({ 'https://x/big.txt': 'payload:\n  - ' + big.split('\n').join('\n  - ') }) },
   );
   assert.equal(entries.length, 200_000);
-});
-
-test('写出的 .list 是 text 格式（一行一条），条目形态与 behavior 匹配', async () => {
-  const root = fixture();
-  const distDir = join(root, 'dist');
-  await writeRuleSets({
-    rootDir: root,
-    distDir,
-    modules: {
-      d: { behavior: 'domain', sources: ['https://x/d.txt'] },
-      i: { behavior: 'ipcidr', sources: ['https://x/i.txt'] },
-      c: { behavior: 'classical', sources: ['https://x/c.txt'] },
-    },
-    order: [
-      { module: 'd', target: 'direct' },
-      { module: 'i', target: 'direct' },
-      { module: 'c', target: 'direct' },
-    ],
-    fetcher: fakeFetcher({
-      'https://x/d.txt': 'payload:\n  - DOMAIN-SUFFIX,a.com\n',
-      'https://x/i.txt': 'payload:\n  - 1.1.1.0/24\n',
-      'https://x/c.txt': 'payload:\n  - PROCESS-NAME,x.exe\n',
-    }),
-  });
-  // text 格式：一行一条，无 YAML 包装
-  const read = (m) =>
-    readFileSync(join(distDir, `mihomo/rules/${m}.list`), 'utf8').trimEnd().split(String.fromCharCode(10));
-  assert.deepEqual(read('d'), ['+.a.com']);
-  assert.deepEqual(read('i'), ['1.1.1.0/24']);
-  assert.deepEqual(read('c'), ['PROCESS-NAME,x.exe']);
 });
 
 test('dns_domain 从 classical 规则派生纯域名视图，不把 IP/进程条件带入 DNS', async () => {
@@ -152,7 +118,7 @@ test('dns_domain 从 classical 规则派生纯域名视图，不把 IP/进程条
     ].join('\n'),
   );
   const distDir = join(root, 'dist');
-  const files = await writeRuleSets({
+  const { files } = await writeRuleSets({
     rootDir: root,
     distDir,
     modules: { mixed: { behavior: 'classical', dnsDomain: true, custom: 'rules/custom/c.yaml' } },
@@ -160,7 +126,6 @@ test('dns_domain 从 classical 规则派生纯域名视图，不把 IP/进程条
     fetcher: fakeFetcher({}),
   });
   assert.deepEqual(files.sort(), [
-    'mihomo/rules/mixed.list',
     'singbox/rules/mixed-dns.json',
     'singbox/rules/mixed.json',
   ]);
@@ -182,33 +147,29 @@ test('dns_domain 从 classical 规则派生纯域名视图，不把 IP/进程条
 test('重建时清掉 dist 里的孤儿产物', async () => {
   const root = fixture();
   const distDir = join(root, 'dist');
-  mkdirSync(join(distDir, 'mihomo/rules'), { recursive: true });
   mkdirSync(join(distDir, 'singbox/rules'), { recursive: true });
-  writeFileSync(join(distDir, 'mihomo/rules/gone.list'), 'payload:\n  - x\n');
   writeFileSync(join(distDir, 'singbox/rules/gone.json'), '{"version":3,"rules":[]}\n');
-  await writeRuleSets({
+  const { builtEntries } = await writeRuleSets({
     rootDir: root,
     distDir,
     modules: { a: { behavior: 'domain', sources: ['https://x/a.txt'] } },
     order: [{ module: 'a', target: 'direct' }],
     fetcher: fakeFetcher({ 'https://x/a.txt': 'DOMAIN,a.com' }),
   });
-  assert.equal(existsSync(join(distDir, 'mihomo/rules/gone.list')), false);
   assert.equal(existsSync(join(distDir, 'singbox/rules/gone.json')), false);
 });
 
-test('countEntries 统计的是规则条数而不是模块数', async () => {
-  const { countEntries } = await import('../build/rulesets.mjs');
+test('builtEntries 统计的是规则条数而不是模块数', async () => {
   const root = fixture();
   const distDir = join(root, 'dist');
-  await writeRuleSets({
+  const { builtEntries } = await writeRuleSets({
     rootDir: root,
     distDir,
     modules: { a: { behavior: 'domain', sources: ['https://x/a.txt'] } },
     order: [{ module: 'a', target: 'direct' }],
     fetcher: fakeFetcher({ 'https://x/a.txt': 'DOMAIN,a.com\nDOMAIN,b.com\nDOMAIN,c.com' }),
   });
-  assert.equal(countEntries(distDir), 3);
+  assert.equal(builtEntries, 3);
 });
 
 test('derive 模块 = 两个来源模块按 type+value 的交集', async () => {
@@ -223,9 +184,9 @@ test('derive 模块 = 两个来源模块按 type+value 的交集', async () => {
       pin: { behavior: 'domain', derive: { intersect: ['a', 'b'] } },
     },
     order: [
-      { module: 'a', target: 'direct' },
       { module: 'pin', target: 'direct' },
-      { module: 'b', target: 'proxies' },
+      { module: 'a', target: 'proxies' },
+      { module: 'b', target: 'direct' },
     ],
     fetcher: fakeFetcher({
       'https://x/a.txt': 'DOMAIN,both.com\nDOMAIN-SUFFIX,shared.net\nDOMAIN,only-a.com',
@@ -234,9 +195,6 @@ test('derive 模块 = 两个来源模块按 type+value 的交集', async () => {
   });
   const pin = JSON.parse(readFileSync(join(distDir, 'singbox/rules/pin.json'), 'utf8'));
   assert.deepEqual(pin, { version: 3, rules: [{ domain: ['both.com'] }] });
-  // 类型不同不算重复：a 的 DOMAIN-SUFFIX,shared.net 在 b 里没有同类型条目
-  const list = readFileSync(join(distDir, 'mihomo/rules/pin.list'), 'utf8');
-  assert.equal(list, 'both.com\n');
 });
 
 test('derive 模块的来源缺失时点名报错', async () => {
@@ -307,10 +265,6 @@ test('proxy 同出口去重在 derive 之后执行，direct-pinned 仍保留原�
 
   const proxyJson = JSON.parse(readFileSync(join(distDir, 'singbox/rules/proxy.json'), 'utf8'));
   assert.deepEqual(proxyJson.rules[0].domain_suffix, ['keep.com', 'badkeep.com']);
-  assert.equal(
-    readFileSync(join(distDir, 'mihomo/rules/proxy.list'), 'utf8'),
-    '+.keep.com\n+.badkeep.com\n',
-  );
 });
 
 test('exclude_cidr 在写出前拆分 lancidr，普通局域网条目保留', async () => {
@@ -336,8 +290,8 @@ test('exclude_cidr 在写出前拆分 lancidr，普通局域网条目保留', as
       ].join('\n'),
     }),
   });
-  assert.equal(
-    readFileSync(join(distDir, 'mihomo/rules/lan.list'), 'utf8'),
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(distDir, 'singbox/rules/lan.json'), 'utf8')).rules[0].ip_cidr,
     [
       '192.168.0.0/16',
       'fc00:4000::/18',
@@ -352,7 +306,35 @@ test('exclude_cidr 在写出前拆分 lancidr，普通局域网条目保留', as
       'fc80::/9',
       'fd00::/8',
       'fd12::/16',
-      '',
-    ].join('\n'),
+    ],
   );
+});
+
+test('相邻同目标域名合并去重，跨目标、IP 与内网边界保持独立', async () => {
+  const distDir = join(fixture(), 'dist');
+  const domain = { behavior: 'domain', sources: ['d'] };
+  const ip = { behavior: 'ipcidr', sources: ['i'] };
+  const { files, builtEntries } = await writeRuleSets({
+    distDir,
+    modules: { a: domain, b: domain, c: domain, d: domain, ip, lancidr: ip, cn: ip },
+    order: ['a', 'b', 'c', 'd', 'ip', 'lancidr', 'cn'].map(module => ({
+      module, target: module === 'c' ? 'proxies' : 'direct',
+    })),
+    fetcher: fakeFetcher({ d: 'DOMAIN,abc.com', i: '10.0.0.0/8' }),
+  });
+  assert.deepEqual(files, ['a--b', 'c', 'd', 'ip', 'lancidr', 'cn'].map(tag => `singbox/rules/${tag}.json`));
+  assert.equal(builtEntries, 6);
+  assert.deepEqual(JSON.parse(readFileSync(join(distDir, files[0]))).rules, [{ domain: ['abc.com'] }]);
+});
+
+test('纯进程模块合并时保留防回环边界', async () => {
+  const dir = fixture();
+  const processModule = { behavior: 'process', sources: ['p'] };
+  const { files } = await writeRuleSets({
+    distDir: dir,
+    modules: { a: processModule, b: processModule, 'proxy-apps': processModule },
+    order: ['a', 'b', 'proxy-apps'].map(module => ({ module, target: 'direct' })),
+    fetcher: fakeFetcher({ p: 'PROCESS-NAME,app.exe' }),
+  });
+  assert.deepEqual(files, ['singbox/rules/a--b.json', 'singbox/rules/proxy-apps.json']);
 });

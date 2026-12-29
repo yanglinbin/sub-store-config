@@ -13,20 +13,16 @@ test('输出是合法 JSON 且顶层必备键齐全', () => {
   }
 });
 
-test('rule_set 按 order 顺序，并为 classical 模块追加纯域名 DNS 视图', () => {
-  const c = render();
-  const order = loadAll().order.map(({ module }) => module);
-  assert.deepEqual(
-    c.route.rule_set.map((r) => r.tag),
-    [...order, 'f1tv-dns', 'microsoft-dns', 'steam-dns'],
-  );
-  assert.equal(c.route.rule_set.length, order.length + 3);
-  assert.equal(c.route.rule_set[0].url, `${BASE}/singbox/rules/overrides.srs`);
-  assert.equal(c.route.rule_set.at(-3).url, `${BASE}/singbox/rules/f1tv-dns.srs`);
-  assert.equal(c.route.rule_set.at(-2).url, `${BASE}/singbox/rules/microsoft-dns.srs`);
-  assert.equal(c.route.rule_set.at(-1).url, `${BASE}/singbox/rules/steam-dns.srs`);
-  assert.equal(c.route.rule_set[0].format, 'binary');
-  assert.equal(c.route.rule_set[0].update_interval, '1d');
+
+const tags = ['overrides--subscription', 'ai-openai--ai-claude--ai-gemini--ai-copilot', 'ai-cn--selfhost--private', 'f1tv', 'microsoft--apple--icloud--steam-domain', 'proxy-apps', 'google--gfw', 'direct-pinned', 'proxy', 'direct', 'steam-ip--selfhost-ip', 'lancidr', 'cncidr', 'telegramcidr'];
+test('合并规则集按分段顺序发布，使用默认更新周期', () => {
+  const sets = render().route.rule_set;
+  assert.deepEqual(sets.map(r => r.tag), tags);
+  for (const set of sets) {
+    assert.equal(set.url, `${BASE}/singbox/rules/${set.tag}.srs`);
+    assert.equal(set.format, 'binary');
+    assert.ok(!('update_interval' in set));
+  }
 });
 
 test('route 规则与 order 一致', () => {
@@ -63,7 +59,9 @@ test('route 规则与 order 一致', () => {
   );
   // 第一条 ipcidr 模块前必须自动插入 resolve，否则目标是 fakeip，geoip 规则永不命中
   const idxResolve = c.route.rules.findIndex((r) => r.action === 'resolve');
-  const idxFirstIp = c.route.rules.findIndex((r) => r.rule_set === 'lancidr');
+  const idxFirstIp = c.route.rules.findIndex((r) => r.rule_set === 'steam-ip--selfhost-ip');
+  assert.equal(idxResolve + 2, idxFirstIp);
+  assert.deepEqual(c.route.rules[idxResolve], { action: 'resolve' });
   // resolve 之后还要再拦一次解析出来的 IPv6 地址
   assert.deepEqual(c.route.rules[idxResolve + 1], {
     type: 'logical',
@@ -75,20 +73,17 @@ test('route 规则与 order 一致', () => {
     action: 'reject',
   });
   // 所有域名类规则必须都在 resolve 之前（否则每条连接都要强制解析）
-  for (const tag of ['google', 'gfw', 'direct', 'proxy']) {
+  for (const tag of ['google--gfw', 'direct', 'proxy']) {
     assert.ok(c.route.rules.findIndex((r) => r.rule_set === tag) < idxResolve, tag + ' 应在 resolve 之前');
   }
 
 
   const routeRules = c.route.rules.filter((r) => r.rule_set);
-  assert.equal(routeRules.length, loadAll().order.length);
-  assert.deepEqual(routeRules[0], { rule_set: 'overrides', action: 'route', outbound: 'proxies' });
-  assert.deepEqual(routeRules[1], { rule_set: 'subscription', action: 'route', outbound: 'proxies' });
-  assert.deepEqual(routeRules[2], { rule_set: 'ai-openai', action: 'route', outbound: 'ai' });
-  assert.deepEqual(routeRules[3], { rule_set: 'ai-claude', action: 'route', outbound: 'ai' });
-  assert.deepEqual(routeRules[4], { rule_set: 'ai-gemini', action: 'route', outbound: 'ai' });
-  assert.deepEqual(routeRules[5], { rule_set: 'ai-copilot', action: 'route', outbound: 'ai' });
-  assert.deepEqual(routeRules[6], { rule_set: 'ai-cn', action: 'route', outbound: 'direct' });
+  assert.deepEqual(routeRules.map(r => r.rule_set), tags);
+  assert.deepEqual(routeRules.map(r => r.outbound), [
+    'proxies', 'ai', 'direct', 'f1tv', 'direct', 'direct', 'proxies',
+    'direct', 'proxies', 'direct', 'direct', 'direct', 'direct', 'proxies',
+  ]);
   // proxy 在 direct 之前：靠顺序而非域名例外清单解决 *.cn 误判
   const idxProxy = routeRules.findIndex((r) => r.rule_set === 'proxy');
   const idxDirect = routeRules.findIndex((r) => r.rule_set === 'direct');
@@ -103,8 +98,8 @@ test('route 规则与 order 一致', () => {
     '只允许两条自适应 IPv6 兜底 reject，不含广告拦截',
   );
   assert.deepEqual(
-    routeRules.find((r) => r.rule_set === 'gfw'),
-    { rule_set: 'gfw', action: 'route', outbound: 'proxies' },
+    routeRules.find((r) => r.rule_set === 'google--gfw'),
+    { rule_set: 'google--gfw', action: 'route', outbound: 'proxies' },
   );
 });
 
@@ -124,7 +119,7 @@ test('NTP 直连只覆盖共用名单的 UDP/123，不扩大成其他端口或�
   assert.equal('ip_is_private' in ntp[0], false);
 });
 
-test('1.14 约束：显式 http client、无 independent_cache、无 AAAA reject', () => {
+test('1.15 约束：显式 http client、无 independent_cache、无 AAAA reject', () => {
   const c = render();
   assert.equal(c.route.default_http_client, 'direct-download');
   assert.ok(Array.isArray(c.http_clients) && c.http_clients.length === 1);
@@ -138,7 +133,7 @@ test('1.14 约束：显式 http client、无 independent_cache、无 AAAA reject
 
 test('自适应 AAAA 门：无公网 IPv6 空答；有地址时先做只走 IPv6 的真实连通性探针', () => {
   const c = render();
-  const rules = c.dns.rules;
+  const rules = c.dns.rules.slice(1);
   // 内网域名保留本地优先，不因公网无 v6 被误伤
   assert.deepEqual(rules[0], {
     domain_suffix: ['.lan', '.local', '.direct', '.localhost'],
@@ -219,22 +214,7 @@ test('DNS 域名分派跟随 route，代理模块不会越过后面的 direct �
   // 两台国内 DNS 不能同时匿名 evaluate：结果会被后一条覆盖（sing-box 启动会告警）
   assert.ok(!direct.some((r) => r.action === 'evaluate' && r.server === 'local-dns-2'));
 
-  const sequence = [
-    'overrides',
-    'subscription',
-    'selfhost',
-    'private',
-    'f1tv-dns',
-    'microsoft-dns',
-    'apple',
-    'icloud',
-    'steam-dns',
-    'google',
-    'gfw',
-    'direct-pinned',
-    'proxy',
-    'direct',
-  ];
+  const sequence = tags.slice(0, 10).filter(tag => tag !== 'proxy-apps');
   let previous = -1;
   for (const module of sequence) {
     const index = rules.findIndex((r) => r.rule_set?.[0] === module);
@@ -242,36 +222,18 @@ test('DNS 域名分派跟随 route，代理模块不会越过后面的 direct �
     previous = index;
   }
 
-  // 所有代理域名模块都走 A+AAAA fakeip；无可用 IPv6 时由最前面的自适应门拦截。
-  for (const module of ['overrides', 'subscription', 'gfw', 'proxy', 'google']) {
-    const list = find(module);
-    assert.equal(list.length, 1);
-    assert.deepEqual(list[0].query_type, ['A', 'AAAA']);
-    assert.equal(list[0].server, 'fakeip');
+  for (const tag of [tags[0], tags[1], 'f1tv', 'google--gfw', 'proxy']) {
+    assert.deepEqual(find(tag), [
+      { rule_set: [tag], query_type: ['A'], action: 'route', server: 'fakeip' },
+      { rule_set: [tag], query_type: ['AAAA', 'HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' },
+    ]);
   }
-
-  const gfw = find('gfw');
-  assert.deepEqual(gfw, [
-    { rule_set: ['gfw'], query_type: ['A', 'AAAA'], action: 'route', server: 'fakeip' },
-  ]);
-  const gfwIndex = rules.indexOf(gfw[0]);
+  const gfwIndex = rules.indexOf(find('google--gfw')[0]);
   const directPinnedIndex = rules.findIndex((r) => r.rule_set?.[0] === 'direct-pinned');
   const proxyIndex = rules.findIndex((r) => r.rule_set?.[0] === 'proxy' && r.action === 'route');
   const directIndex = rules.findIndex((r) => r.rule_set?.[0] === 'direct');
   assert.ok(gfwIndex < directPinnedIndex && directPinnedIndex < proxyIndex && proxyIndex < directIndex);
 
-  // classical 直连模块只用纯域名投影进入 DNS，route 仍引用原始混合规则集。
-  for (const module of ['microsoft', 'steam']) {
-    const dns = find(`${module}-dns`);
-    assert.deepEqual(dns[0], {
-      rule_set: [`${module}-dns`],
-      action: 'evaluate',
-      server: 'local-dns',
-      timeout: '1s',
-    });
-    assert.ok(c.route.rules.some((r) => r.rule_set === module && r.outbound === 'direct'));
-  }
-  assert.ok(rules.some((r) => r.rule_set?.includes('f1tv-dns')), 'F1TV 应有独立 DNS 视图');
   assert.equal(rules.some((r) => r.rule_set?.includes('proxy-apps')), false, '纯进程规则不能进入 DNS');
 
   // 非 A/AAAA（TXT/SRV 等）走本地 DNS，不跨洋去问
@@ -291,12 +253,12 @@ test('DNS 域名分派保留关键命中：代理 .cn 走 fakeip，direct-pinned
   const rules = c.dns.rules;
   const first = (module) => rules.find((r) => r.rule_set?.[0] === module);
 
-  for (const module of ['proxy', 'google', 'gfw']) {
+  for (const module of ['proxy', 'google--gfw']) {
     const rule = first(module);
     assert.equal(rule.server, 'fakeip', `${module} 的 A 必须先于 direct 的裸 cn 通配`);
-    assert.deepEqual(rule.query_type, ['A', 'AAAA']);
+    assert.deepEqual(rule.query_type, ['A']);
   }
-  for (const module of ['direct-pinned', 'direct', 'microsoft-dns', 'steam-dns']) {
+  for (const module of ['direct-pinned', 'direct', 'microsoft--apple--icloud--steam-domain']) {
     const rule = first(module);
     assert.equal(rule.action, 'evaluate');
     assert.equal(rule.server, 'local-dns');
@@ -304,8 +266,7 @@ test('DNS 域名分派保留关键命中：代理 .cn 走 fakeip，direct-pinned
   const index = (module) => rules.indexOf(first(module));
   assert.ok(index('direct-pinned') < index('proxy'), 'direct-pinned 必须先于 proxy');
   assert.ok(index('proxy') < index('direct'), 'proxy 必须先于 direct');
-  assert.ok(index('microsoft-dns') < index('direct'), 'Microsoft 的 DNS 视图必须先于 direct');
-  assert.ok(index('steam-dns') < index('direct'), 'Steam 的 DNS 视图必须先于 direct');
+  assert.ok(index('microsoft--apple--icloud--steam-domain') < index('direct'), 'Microsoft 的 DNS 视图必须先于 direct');
   assert.equal(rules.some((r) => r.rule_set?.includes('proxy-apps')), false, '进程规则不能进入 DNS');
 });
 
@@ -315,7 +276,7 @@ test('DNS 未命中域名的 HTTPS/SVCB 空回答，直连域名仍先走本地�
   const https = rules.find(
     (r) => !r.rule_set && Array.isArray(r.query_type) && r.query_type.includes('SVCB'),
   );
-  assert.deepEqual(https, { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' });
+  assert.deepEqual(https, { query_type: ['AAAA', 'HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' });
   // 必须用 predefined(NOERROR)，不能用 reject：reject 默认回 REFUSED，且 50 次/30s 后退化成 drop
   assert.ok(!JSON.stringify(rules).includes('"reject"'), 'reject 会 REFUSED/丢包，不能用');
   const direct = rules.findIndex((r) => r.rule_set?.[0] === 'direct' && r.action === 'evaluate');
@@ -347,7 +308,7 @@ test('DNS 未命中域名：本地 + 境外两路并发 evaluate + race 抢先�
   assert.deepEqual(rules[idxRace], {
     match_response: true,
     race: true,
-    rule_set: ['selfhost-ip', 'lancidr', 'cncidr'],
+    rule_set: ['steam-ip--selfhost-ip', 'lancidr', 'cncidr'],
     action: 'respond',
   });
   // race 与非 race 规则不能写在同一条上（sing-box 会拒绝启动）
@@ -362,9 +323,10 @@ test('DNS 未命中域名：本地 + 境外两路并发 evaluate + race 抢先�
 
 test('F1TV 纯域名视图走代理 FakeIP 策略，且不受选择器当前值影响', () => {
   const c = render();
-  const f1 = c.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
+  const f1 = c.dns.rules.filter((r) => r.rule_set?.includes('f1tv'));
   assert.deepEqual(f1, [
-    { rule_set: ['f1tv-dns'], query_type: ['A', 'AAAA'], action: 'route', server: 'fakeip' },
+    { rule_set: ['f1tv'], query_type: ['A'], action: 'route', server: 'fakeip' },
+    { rule_set: ['f1tv'], query_type: ['AAAA', 'HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' },
   ]);
   const selector = c.outbounds.find((o) => o.tag === 'f1tv');
   assert.equal(selector.type, 'selector');
@@ -375,7 +337,6 @@ test('F1TV 纯域名视图走代理 FakeIP 策略，且不受选择器当前值�
     ),
     '路由仍按顺序进入 f1tv 选择器；选择器切到 DIRECT 只改变出口，不改 DNS 类别',
   );
-  assert.equal(c.route.rules.some((r) => r.rule_set === 'f1tv-dns'), false);
 });
 
 test('模板里的 selector 都带 interrupt_exist_connections', () => {
@@ -398,7 +359,7 @@ test('http_clients 不能 detour 到空 direct outbound（运行时才会报错�
 
 test('直连域名（selfhost）保留全部查询类型，且排在 HTTPS/SVCB 空答之前', () => {
   const rules = buildDnsRules(loadAll());
-  const iSelfhost = rules.findIndex((r) => r.rule_set?.[0] === 'selfhost');
+  const iSelfhost = rules.findIndex((r) => r.rule_set?.[0] === 'ai-cn--selfhost--private');
   const iHttps = rules.findIndex(
     (r) =>
       !r.rule_set &&
@@ -417,4 +378,15 @@ test('selfhost-ip（自有服务器 IPv6 段）是 ipcidr 模块且排在 lancid
   const idx = order.findIndex(({ module }) => module === 'selfhost-ip');
   const iLan = order.findIndex(({ module }) => module === 'lancidr');
   assert.ok(idx >= 0 && idx < iLan, 'selfhost-ip 应排在 IP 类兜底之前');
+});
+
+test('EasyTier 网段和 MagicDNS 绕过 TUN，et.net 优先，缓存批量刷盘', () => {
+  const c = render();
+  assert.deepEqual(c.inbounds.find(i => i.type === 'tun').route_exclude_address, ['10.126.126.0/24', '100.100.100.101/32']);
+  assert.deepEqual(c.dns.servers.find(s => s.tag === 'easytier-dns'), {
+    type: 'udp', tag: 'easytier-dns', server: '100.100.100.101',
+  });
+  assert.deepEqual(c.dns.rules[0], { domain_suffix: ['et.net'], action: 'route', server: 'easytier-dns' });
+  assert.equal(c.experimental.cache_file.buffer_size, '1MB');
+  assert.equal(c.experimental.cache_file.flush_interval, '10s');
 });

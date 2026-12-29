@@ -24,7 +24,7 @@ test('overrides 精确补上 copilot.microsoft.com，不扩大 Microsoft 整类�
 test('f1tv 的 DNS 视图只含域名后缀，排除 MultiViewer.exe 进程条件', async () => {
   const { modules } = loadAll();
   const rs = await buildRuleSet('f1tv', modules.f1tv);
-  assert.ok(rs.entries.some(({ type, value }) => type === 'PROCESS-NAME' && value === 'MultiViewer.exe'));
+  assert.ok(!rs.entries.some(({ type, value }) => type === 'PROCESS-NAME' && value === 'MultiViewer.exe'));
   const dns = toDnsDomainRuleSet(rs.entries);
   assert.deepEqual(dns.rules[0].domain_suffix, [
     'formula1.com',
@@ -35,14 +35,16 @@ test('f1tv 的 DNS 视图只含域名后缀，排除 MultiViewer.exe 进程条�
 });
 
 test('steam 域名保持 4 条，CIDR 为原 40 条的精确最小并集（17 条）', () => {
-  const steam = parse(readFileSync('rules/custom/steam.yaml', 'utf8'));
+  const steam = parse(readFileSync('rules/custom/steam-domain.yaml', 'utf8'));
+  const steamIp = parse(readFileSync('rules/custom/steam-ip.yaml', 'utf8'));
+  assert.ok(!steam.ip_cidr && !steamIp.domain_suffix);
   assert.deepEqual(steam.domain_suffix, [
     'steamcontent.com',
     'api.steampowered.com',
     'cm.steampowered.com',
     'steamserver.net',
   ]);
-  assert.deepEqual(steam.ip_cidr, [
+  assert.deepEqual(steamIp.ip_cidr, [
     '102.10.125.0/24',
     '103.10.124.0/23',
     '103.28.54.0/23',
@@ -61,7 +63,7 @@ test('steam 域名保持 4 条，CIDR 为原 40 条的精确最小并集（17 �
     '208.64.200.0/22',
     '208.78.164.0/22',
   ]);
-  for (const cidr of steam.ip_cidr) parseCidr(cidr);
+  for (const cidr of steamIp.ip_cidr) parseCidr(cidr);
 });
 
 test('模板默认直连、DNS 回退、F1TV DNS 与 FakeIP 排除范围保持一致', () => {
@@ -78,23 +80,31 @@ test('模板默认直连、DNS 回退、F1TV DNS 与 FakeIP 排除范围保持�
   assert.deepEqual(modules.lancidr.excludeCidr, [fakeip.inet4_range, fakeip.inet6_range]);
 
   const f1tvA = cfg.dns.rules.find(
-    (r) => Array.isArray(r.rule_set) && r.rule_set[0] === 'f1tv-dns' && r.query_type?.includes('A'),
+    (r) => Array.isArray(r.rule_set) && r.rule_set[0] === 'f1tv' && r.query_type?.includes('A'),
   );
   assert.equal(f1tvA.server, 'fakeip');
   const f1tvAAAA = cfg.dns.rules.find(
-    (r) => Array.isArray(r.rule_set) && r.rule_set[0] === 'f1tv-dns' && r.query_type?.includes('AAAA'),
+    (r) => Array.isArray(r.rule_set) && r.rule_set[0] === 'f1tv' && r.query_type?.includes('AAAA'),
   );
   assert.deepEqual(f1tvAAAA, {
-    rule_set: ['f1tv-dns'],
-    query_type: ['A', 'AAAA'],
-    action: 'route',
-    server: 'fakeip',
+    rule_set: ['f1tv'],
+    query_type: ['AAAA', 'HTTPS', 'SVCB'],
+    action: 'predefined',
+    rcode: 'NOERROR',
   });
 
-  const routeOverrides = cfg.route.rules.find((r) => r.rule_set === 'overrides');
-  assert.deepEqual(routeOverrides, { rule_set: 'overrides', action: 'route', outbound: 'proxies' });
+  const routeOverrides = cfg.route.rules.find((r) => r.rule_set === 'overrides--subscription');
+  assert.deepEqual(routeOverrides, { rule_set: 'overrides--subscription', action: 'route', outbound: 'proxies' });
   const dnsOverrides = cfg.dns.rules.find(
-    (r) => Array.isArray(r.rule_set) && r.rule_set[0] === 'overrides' && r.query_type?.includes('A'),
+    (r) => Array.isArray(r.rule_set) && r.rule_set[0] === 'overrides--subscription' && r.query_type?.includes('A'),
   );
   assert.equal(dnsOverrides.server, 'fakeip');
+});
+
+test('防回环模块覆盖 EasyTier 核心和 GUI 进程', async () => {
+  const { modules } = loadAll();
+  const { entries } = await buildRuleSet('proxy-apps', modules['proxy-apps']);
+  for (const name of ['easytier-core', 'easytier-gui', 'easytier-core.exe', 'easytier-gui.exe']) {
+    assert.ok(entries.some(e => e.type === 'PROCESS-NAME' && e.value === name), name);
+  }
 });

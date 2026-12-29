@@ -26,10 +26,10 @@ function createRemote(mutate = () => {}) {
   git(['checkout', '-q', '-b', 'dist'], work);
 
   const refs = Array.from(
-    { length: 15 },
+    { length: 14 },
     (_, index) => `${BASE}/singbox/rules/r${String(index).padStart(2, '0')}.srs`,
   );
-  for (let index = 0; index < 15; index++) {
+  for (let index = 0; index < 14; index++) {
     writeFileSync(
       join(work, `singbox/rules/r${String(index).padStart(2, '0')}.srs`),
       'SRS-fixture',
@@ -39,7 +39,7 @@ function createRemote(mutate = () => {}) {
     join(work, 'build-info.json'),
     JSON.stringify({
       baseUrl: BASE,
-      counts: { remoteModules: 0, builtModules: 15 },
+      counts: { remoteModules: 0, builtModules: 14 },
     }),
   );
   mutate({ work, refs, root });
@@ -92,7 +92,7 @@ test('sbc-sync-dist：模板引用的规则全部存在时正常同步', () => {
   const fixture = createRemote();
   const result = runSync(fixture);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /15 个模板引用已校验/);
+  assert.match(result.stdout, /14 个模板引用已校验/);
   assert.equal(existsSync(join(fixture.dest, 'singbox/template.json')), true);
   assert.equal(existsSync(join(fixture.dest, 'singbox/rules/r00.srs')), true);
   assert.equal(existsSync(join(fixture.dest, 'keep.txt')), false, '--delete 应清掉旧产物');

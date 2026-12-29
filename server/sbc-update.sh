@@ -88,11 +88,11 @@ validate_sensitive_routes() {
       | (["ai", "f1tv"] | all(. as $selector |
           ($selectors | index($selector)) != null
           and ([ $rules[] | select(
-                ($selector == "ai" and (.rule_set | tostring | test("^ai-(openai|claude|gemini|copilot)$")))
+                ($selector == "ai" and (.rule_set | tostring | test("^ai-(openai|claude|gemini|copilot)(--ai-(openai|claude|gemini|copilot))*$")))
                 or ($selector == "f1tv" and ((.rule_set == "f1tv") or (.rule_set == ["f1tv"])))
               ) ] | length) >= 1
           and ([ $rules[] | select(
-                ($selector == "ai" and (.rule_set | tostring | test("^ai-(openai|claude|gemini|copilot)$")))
+                ($selector == "ai" and (.rule_set | tostring | test("^ai-(openai|claude|gemini|copilot)(--ai-(openai|claude|gemini|copilot))*$")))
                 or ($selector == "f1tv" and ((.rule_set == "f1tv") or (.rule_set == ["f1tv"])))
               ) | .outbound ] | all(. == $selector))
         ))

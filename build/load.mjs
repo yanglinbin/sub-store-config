@@ -3,7 +3,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { parseCidr } from './cidr.mjs';
 
-const BEHAVIORS = new Set(['domain', 'ipcidr', 'classical']);
+const BEHAVIORS = new Set(['domain', 'ipcidr', 'process', 'classical']);
 const KINDS = new Set(['built', 'remote']);
 const UPSTREAMS = new Set(['geoip']);
 const TARGETS = new Set(['reject', 'direct', 'proxies', 'f1tv', 'ai']);
@@ -75,7 +75,7 @@ export function loadModules(path) {
       continue;
     }
     if (!BEHAVIORS.has(def.behavior)) {
-      throw new Error(`module "${name}" 的 behavior 非法: ${def.behavior}（只允许 domain/ipcidr/classical）`);
+      throw new Error(`module "${name}" 的 behavior 非法: ${def.behavior}（只允许 domain/ipcidr/process/classical）`);
     }
     if (def.dns_domain && def.behavior !== 'classical') {
       throw new Error(`module "${name}" 的 dns_domain 只适用于 classical（需要从混合规则派生纯域名视图）`);

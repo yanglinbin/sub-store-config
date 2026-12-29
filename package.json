@@ -1,7 +1,7 @@
 {
   "name": "sub-store-config",
   "version": "1.0.0",
-  "description": "Sub-Store 双端配置与自建模块化规则库",
+  "description": "Sub-Store sing-box 配置与自建模块化规则库",
   "directories": {
     "doc": "docs"
   },

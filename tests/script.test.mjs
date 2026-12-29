@@ -78,28 +78,6 @@ test('订阅为空时仍产出可启动配置', async () => {
   assert.ok(cfg.outbounds.some((o) => o.type === 'direct' && o.tag === 'DIRECT'));
 });
 
-test('mihomo 脚本按 config.proxies 重建 proxy-groups', async () => {
-  await emitScripts({ regionsPath: 'config/regions.yaml', outDir });
-  const code = readFileSync(join(outDir, 'mihomo.js'), 'utf8');
-  const ctx = { $arguments: { name: 'kitty' }, console };
-  vm.createContext(ctx);
-  vm.runInContext(code, ctx);
-  const out = ctx.main({
-    proxies: [{ name: '🇭🇰Hong Kong 03', type: 'ss' }],
-    'proxy-groups': [],
-  });
-  const byName = Object.fromEntries(out['proxy-groups'].map((g) => [g.name, g]));
-  assert.equal(byName.final.proxies[0], 'DIRECT');
-  assert.equal(byName.proxies.proxies.at(-1), 'DIRECT');
-  assert.ok(byName.proxies.proxies.includes('🇭🇰Hong Kong 03'));
-  // mihomo 的自动测速组类型叫 url-test（带连字符），sing-box 才叫 urltest
-  assert.equal(byName['香港'].type, 'url-test');
-  assert.equal(byName['香港'].url, 'http://connectivitycheck.gstatic.com/generate_204');
-  assert.equal(byName['香港'].interval, 180);
-  assert.equal(byName['香港'].lazy, true);
-  assert.equal(byName['香港'].tolerance, 80);
-});
-
 async function runSingboxWith(produceArtifact) {
   await emitScripts({ regionsPath: 'config/regions.yaml', outDir });
   const code = readFileSync(join(outDir, 'singbox.js'), 'utf8');
@@ -366,7 +344,7 @@ test('ipv4=1 旧入口：顶部统一 AAAA 空答，fakeip 只留 A；默认路�
     ],
     rules: [
       { rule_set: ['overrides'], query_type: ['A', 'AAAA'], action: 'route', server: 'fakeip' },
-      { rule_set: ['selfhost'], action: 'evaluate', server: 'local-dns', timeout: '1s' },
+      { rule_set: ['ai-cn--selfhost--private'], action: 'evaluate', server: 'local-dns', timeout: '1s' },
       { rule_set: ['direct'], action: 'route', server: 'local-dns-2' },
       { rule_set: ['google'], query_type: ['A'], action: 'route', server: 'fakeip' },
       { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' },
@@ -395,7 +373,7 @@ test('ipv4=1 旧入口：顶部统一 AAAA 空答，fakeip 只留 A；默认路�
   assert.deepEqual(ipv4.dns.rules, [
     { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' },
     { rule_set: ['overrides'], query_type: ['A'], action: 'route', server: 'fakeip' },
-    { rule_set: ['selfhost'], action: 'evaluate', server: 'local-dns', timeout: '1s' },
+    { rule_set: ['ai-cn--selfhost--private'], action: 'evaluate', server: 'local-dns', timeout: '1s' },
     { rule_set: ['direct'], action: 'route', server: 'local-dns-2' },
     { rule_set: ['google'], query_type: ['A'], action: 'route', server: 'fakeip' },
     { query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' },
@@ -429,10 +407,20 @@ test('真实模板：默认自适应规则原样保留；ipv4=1 旧入口彻底�
   };
 
   const dual = await script({ name: 'kitty' });
+  assert.ok(!dual.route.rules.some(r => r.action === 'bypass'));
+  for (const ipv4 of ['0', '1']) {
+    const linux = await script({ name: 'kitty', redirect: '1', ipv4 });
+    assert.equal(linux.inbounds[0].auto_redirect, true);
+    assert.deepEqual(linux.route.rules.filter(r => r.action === 'bypass'), [
+      { rule_set: 'proxy-apps', action: 'bypass' },
+      { rule_set: 'lancidr', action: 'bypass' },
+    ]);
+    assert.ok(linux.route.rules.some(r => r.rule_set === 'cncidr' && r.outbound === 'direct'));
+  }
   const dualFakeip = dual.dns.servers.find((s) => s.type === 'fakeip');
   assert.equal(dualFakeip.inet6_range, 'fc00::/18');
   assert.ok(dual.dns.servers.some((s) => s.tag === 'v6-probe'));
-  assert.equal(dual.dns.rules[1].rules[1].default_interface_address[0], '2000::/3');
+  assert.equal(dual.dns.rules.flatMap(r => r.rules ?? []).find(r => r.default_interface_address && r.invert).default_interface_address[0], '2000::/3');
   assert.ok(dual.dns.rules.some((r) => r.action === 'evaluate' && r.server === 'v6-probe'));
   assert.deepEqual(dual.inbounds[0].address, ['10.66.0.1/30', 'fdfe:dcba:9876::1/126']);
   assert.equal(dual.route.rules.filter((r) => r.action === 'reject').length, 2);
@@ -468,15 +456,15 @@ test('真实模板：默认自适应规则原样保留；ipv4=1 旧入口彻底�
       `AAAA 不能送往无 inet6_range 的 fakeip: ${JSON.stringify(rule)}`,
     );
   }
-  assert.deepEqual(ipv4.dns.rules.find((r) => r.rule_set?.[0] === 'overrides'), {
-    rule_set: ['overrides'],
+  assert.deepEqual(ipv4.dns.rules.find((r) => r.rule_set?.[0] === 'overrides--subscription'), {
+    rule_set: ['overrides--subscription'],
     query_type: ['A'],
     action: 'route',
     server: 'fakeip',
   });
-  const selfhost = ipv4.dns.rules.find((r) => r.rule_set?.[0] === 'selfhost');
+  const selfhost = ipv4.dns.rules.find((r) => r.rule_set?.[0] === 'ai-cn--selfhost--private');
   assert.deepEqual(selfhost, {
-    rule_set: ['selfhost'],
+    rule_set: ['ai-cn--selfhost--private'],
     action: 'evaluate',
     server: 'local-dns',
     timeout: '1s',
@@ -493,17 +481,17 @@ test('真实模板：默认自适应规则原样保留；ipv4=1 旧入口彻底�
     ipv4.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag),
     ['proxies', 'f1tv', 'ai', 'direct', 'final'],
   );
-  const ipv4F1 = ipv4.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
+  const ipv4F1 = ipv4.dns.rules.filter((r) => r.rule_set?.includes('f1tv') && r.server === 'fakeip');
   assert.deepEqual(ipv4F1, [
-    { rule_set: ['f1tv-dns'], query_type: ['A'], action: 'route', server: 'fakeip' },
+    { rule_set: ['f1tv'], query_type: ['A'], action: 'route', server: 'fakeip' },
   ]);
-  const dualF1 = dual.dns.rules.filter((r) => r.rule_set?.includes('f1tv-dns'));
+  const dualF1 = dual.dns.rules.filter((r) => r.rule_set?.includes('f1tv') && r.server === 'fakeip');
   assert.deepEqual(dualF1, [
-    { rule_set: ['f1tv-dns'], query_type: ['A', 'AAAA'], action: 'route', server: 'fakeip' },
+    { rule_set: ['f1tv'], query_type: ['A'], action: 'route', server: 'fakeip' },
   ]);
 });
 
-test('剔除 sing-box 1.14 不认的 TLS 字段（certificate_sha256 / client_certificate_sha256）', async () => {
+test('保留 sing-box 1.15 TLS 字段（certificate_sha256 / client_certificate_sha256）', async () => {
   const proxies = [
     {
       type: 'hysteria2',
@@ -530,8 +518,8 @@ test('剔除 sing-box 1.14 不认的 TLS 字段（certificate_sha256 / client_ce
   ];
   const out = await runSingbox(proxies);
   const hy2 = out.outbounds.find((o) => o.type === 'hysteria2');
-  assert.equal('certificate_sha256' in hy2.tls, false, '1.15 才有的字段必须剔除，否则客户端 decode config 失败');
-  assert.equal('client_certificate_sha256' in hy2.tls, false);
+  assert.deepEqual(hy2.tls.certificate_sha256, ['99g32aj9R65PGN5ackMPsC9+TG43qII9uSmh4bh5KqE=']);
+  assert.deepEqual(hy2.tls.client_certificate_sha256, ['abc']);
   assert.equal(hy2.tls.server_name, 'bilibili-gb.biliimg.com', '其余 tls 字段要原样保留');
   assert.equal(hy2.tls.insecure, true);
   const vless = out.outbounds.find((o) => o.type === 'vless');

@@ -1,7 +1,12 @@
-domain_keyword:
-  - 1drv
-  - microsoft
 domain_suffix:
+  - 1drv.com
+  - 1drv.ms
+  - microsoft.com
+  - microsoftonline.com
+  - microsoft.net
+  - microsoft.cn
+  - microsoftonline.cn
+  - microsoftazuread-sso.com
   - aadrm.com
   - acompli.com
   - acompli.net

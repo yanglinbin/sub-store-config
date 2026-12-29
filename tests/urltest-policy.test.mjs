@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { pick } from '../build/simulate-urltest.mjs';
 
-test('urltest 选值来自配置，且不会误用 mihomo 的 lazy 字段', () => {
+test('urltest 选值来自配置，且不会误用 lazy 字段', () => {
   const cfg = parse(readFileSync('config/urltest.yaml', 'utf8'));
   assert.equal(cfg.interval, 180);
   assert.equal(cfg.tolerance, 80);

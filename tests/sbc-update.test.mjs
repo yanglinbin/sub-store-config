@@ -42,10 +42,7 @@ function adaptiveConfig(marker = 'adaptive-v1') {
     route: {
       final: 'proxies',
       rules: [
-        { rule_set: 'ai-openai', action: 'route', outbound: 'ai' },
-        { rule_set: 'ai-claude', action: 'route', outbound: 'ai' },
-        { rule_set: 'ai-gemini', action: 'route', outbound: 'ai' },
-        { rule_set: 'ai-copilot', action: 'route', outbound: 'ai' },
+        { rule_set: 'ai-openai--ai-claude--ai-gemini--ai-copilot', action: 'route', outbound: 'ai' },
         { rule_set: 'f1tv', action: 'route', outbound: 'f1tv' },
       ],
     },
@@ -66,10 +63,7 @@ function ipv4Config(marker = 'ipv4-v1') {
     route: {
       final: 'proxies',
       rules: [
-        { rule_set: 'ai-openai', action: 'route', outbound: 'ai' },
-        { rule_set: 'ai-claude', action: 'route', outbound: 'ai' },
-        { rule_set: 'ai-gemini', action: 'route', outbound: 'ai' },
-        { rule_set: 'ai-copilot', action: 'route', outbound: 'ai' },
+        { rule_set: 'ai-openai--ai-claude--ai-gemini--ai-copilot', action: 'route', outbound: 'ai' },
         { rule_set: 'f1tv', action: 'route', outbound: 'f1tv' },
       ],
     },
@@ -290,8 +284,8 @@ test('sbc-update：敏感服务被静默直连时拒绝替换', () => {
   f.setCurl(
     'singbox-server',
     adaptiveConfig('bad-ai').replace(
-      '"rule_set":"ai-openai","action":"route","outbound":"ai"',
-      '"rule_set":"ai-openai","action":"route","outbound":"DIRECT"',
+      '"rule_set":"ai-openai--ai-claude--ai-gemini--ai-copilot","action":"route","outbound":"ai"',
+      '"rule_set":"ai-openai--ai-claude--ai-gemini--ai-copilot","action":"route","outbound":"DIRECT"',
     ),
   );
   const r = f.run(UPDATE);

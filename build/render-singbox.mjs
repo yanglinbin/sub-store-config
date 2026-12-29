@@ -1,3 +1,4 @@
+import { mergeOrder } from './merge-order.mjs';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -40,7 +41,7 @@ const NTP_HOSTS = [
 /** order 里 target=direct 的 IP 规则集（lancidr / cncidr），用于判断本地 DNS 答的是不是国内 IP */
 export function domesticIpModules({ order, modules }) {
   return order
-    .filter(({ module, target }) => target === 'direct' && modules[module]?.behavior === 'ipcidr')
+    .filter(({ module, behavior, target }) => target === 'direct' && (behavior ?? modules[module].behavior) === 'ipcidr')
     .map(({ module }) => module);
 }
 
@@ -64,19 +65,24 @@ function directDnsRules(ruleSet) {
  *      这样纯 IPv4 网络不会拿到无用 AAAA / FakeIP v6，网络切换后每次查询都会重新判断。
  *   3. NTP → 本地
  *   4. 域名类模块严格跟随 order.yaml：direct → 本地真实解析（含 AAAA 与 HTTPS/SVCB）；
- *      其余 → fakeip（A+AAAA；无可用 IPv6 时已被第 2 步截获，不会分配 FakeIP v6）。
- *   5. 未被域名模块命中的 HTTPS/SVCB 空回答，避免 CDN hints 绕过后续 fakeip 分流。
+ *      代理域名 A → fakeip，AAAA 和 HTTPS/SVCB → 空答。
+ *   5. 未被域名模块命中的 AAAA 和 HTTPS/SVCB 空回答，避免 CDN hints 绕过后续 fakeip 分流。
  *   6. 其余查询类型（TXT/SRV 等）→ 本地：跨洋问没有意义
- *   7. 未命中任何域名表的 A/AAAA：本地 + 境外两路并发（evaluate 不阻塞），
+ *   7. 未命中任何域名表的 A：本地 + 境外两路并发（evaluate 不阻塞），
  *      本地答案是 CN/内网 IP 就 race 抢先用（快），否则等远端那份（准）
  */
 export function buildDnsRules({ order, modules }) {
-  const domainOrder = order.filter(({ module }) => {
-    const mod = modules[module];
+  return dnsRulesForGroups(mergeOrder(order, modules), modules);
+}
+
+function dnsRulesForGroups(order, modules) {
+  const domainOrder = order.filter(({ members }) => {
+    const mod = modules[members[0]];
     return mod.behavior === 'domain' || mod.dnsDomain;
   });
 
   const rules = [
+    { domain_suffix: ['et.net'], action: 'route', server: 'easytier-dns' },
     { domain_suffix: LAN_SUFFIXES, action: 'route', server: LOCAL_DNS },
     {
       type: 'logical',
@@ -115,8 +121,8 @@ export function buildDnsRules({ order, modules }) {
     { domain_suffix: NTP_HOSTS, action: 'route', server: LOCAL_DNS },
   ];
 
-  domainOrder.forEach(({ module, target }) => {
-    const mod = modules[module];
+  domainOrder.forEach(({ module, target, members }) => {
+    const mod = modules[members[0]];
     const ruleSet = dnsRuleSetTag(module, mod);
     if (target === 'direct') {
       rules.push(...directDnsRules(ruleSet));
@@ -126,14 +132,15 @@ export function buildDnsRules({ order, modules }) {
     // 不改 DNS 类别（与 f1tv 一致）。
     rules.push({
       rule_set: [ruleSet],
-      query_type: ['A', 'AAAA'],
+      query_type: ['A'],
       action: 'route',
       server: FAKEIP_DNS,
     });
+    rules.push({ rule_set: [ruleSet], query_type: ['AAAA', 'HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' });
   });
 
   // 到这里还没命中的 HTTPS/SVCB 才清空；直连域名规则已在前方按真实类型处理。
-  rules.push({ query_type: ['HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' });
+  rules.push({ query_type: ['AAAA', 'HTTPS', 'SVCB'], action: 'predefined', rcode: 'NOERROR' });
 
   rules.push({ query_type: ['A', 'AAAA'], invert: true, action: 'route', server: LOCAL_DNS });
 
@@ -144,7 +151,7 @@ export function buildDnsRules({ order, modules }) {
     { action: 'evaluate', server: REMOTE_DNS, tag: REMOTE_ANSWER },
     { action: 'evaluate', server: REMOTE_DNS_2, tag: REMOTE_ANSWER_2 },
   );
-  const domesticIps = domesticIpModules({ order, modules });
+  const domesticIps = domesticIpModules({ order });
   if (domesticIps.length > 0) {
     rules.push({ match_response: true, race: true, rule_set: domesticIps, action: 'respond' });
   }
@@ -181,10 +188,11 @@ export function renderSingbox({
   format = 'binary',
   ext = 'srs',
 }) {
+  order = mergeOrder(order, modules);
   const tpl = readFileSync(resolve(rootDir, TPL), 'utf8');
 
-  const ruleSet = order.map(({ module }) => {
-    const mod = modules[module];
+  const ruleSet = order.map(({ module, members }) => {
+    const mod = modules[members[0]];
     if (mod.kind === 'remote') {
       // 官方预编译产物：sing-box 用 .srs
       return {
@@ -192,7 +200,6 @@ export function renderSingbox({
         tag: module,
         format: 'binary',
         url: geoipSrs(mod.category),
-        update_interval: '1d',
       };
     }
     return {
@@ -200,17 +207,15 @@ export function renderSingbox({
       tag: module,
       format,
       url: `${baseUrl}/singbox/rules/${module}.${ext}`,
-      update_interval: '1d',
     };
   });
   for (const { module } of order) {
-    if (!modules[module].dnsDomain) continue;
+    if (!modules[module]?.dnsDomain) continue;
     ruleSet.push({
       type: 'remote',
       tag: `${module}-dns`,
       format,
       url: `${baseUrl}/singbox/rules/${module}-dns.${ext}`,
-      update_interval: '1d',
     });
   }
 
@@ -224,12 +229,11 @@ export function renderSingbox({
     { domain_suffix: NTP_HOSTS, network: 'udp', port: 123, action: 'route', outbound: 'direct' },
   ];
   let resolveInserted = false;
-  for (const { module, target } of order) {
-    const mod = modules[module];
+  for (const { module, target, behavior } of order) {
     // 域名类规则靠域名匹配即可；IP 类规则必须先把域名解析成真实 IP，
     // 否则 fakeip 模式下目标地址是 198.18.x，geoip 规则永远不命中
-    if (!resolveInserted && mod.behavior === 'ipcidr') {
-      rules.push({ action: 'resolve', server: 'local-dns' });
+    if (!resolveInserted && behavior === 'ipcidr') {
+      rules.push({ action: 'resolve' });
       rules.push(adaptiveIpv6RejectRule({ ip_cidr: ['::/0'] }));
       resolveInserted = true;
     }
@@ -242,7 +246,7 @@ export function renderSingbox({
 
   const body = tpl
     .replace('{{RULE_SET}}', JSON.stringify(ruleSet))
-    .replace('{{DNS_RULES}}', JSON.stringify(buildDnsRules({ order, modules })))
+    .replace('{{DNS_RULES}}', JSON.stringify(dnsRulesForGroups(order, modules)))
     .replace('{{RULES}}', JSON.stringify(rules));
 
   let config;

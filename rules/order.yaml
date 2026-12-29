@@ -23,14 +23,15 @@
 - { module: microsoft,         target: direct }    # 11
 - { module: apple,             target: direct }    # 12
 - { module: icloud,            target: direct }    # 13
-- { module: steam,             target: direct }    # 14
+- { module: steam-domain,      target: direct }    # 14
 - { module: proxy-apps,        target: direct }    # 15 代理/隧道客户端直连（防回环；下载器不在此列）
 - { module: google,            target: proxies }   # 16 Google 大陆可连域名 → 代理
 - { module: gfw,               target: proxies }   # 17
 - { module: direct-pinned,     target: direct }    # 18 direct∩proxy 的重复项 → 直连
 - { module: proxy,             target: proxies }   # 19 其余海外域名（必须在 direct 之前）
 - { module: direct,            target: direct }    # 20 CN 域名（兜底）
-# ↓ 此处会自动插入 sing-box 的 {action: resolve, server: local-dns}
+# ↓ 此处会自动插入 sing-box 的 {action: resolve}
+- { module: steam-ip,          target: direct }    # Steam CDN
 - { module: selfhost-ip,       target: direct }    # 21 自有服务器 IPv6 段（moonlight/Sunshine 这类纯 IP 流量）
 - { module: lancidr,           target: direct }    # 22 内网 IP
 - { module: cncidr,            target: direct }    # 23 CN IP
