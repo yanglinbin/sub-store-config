@@ -139,6 +139,8 @@ sudo /usr/local/bin/sbc-update.sh
 
 ## 升级 sing-box
 
+2026-12-29 已在宿主机部署 `v1.15.0-beta.6`，保留 systemd 和自适应模式。部署使用 `main` 的 `c1cf8d5` 和 `dist` 的 `e0b925f`。当次验证覆盖 14 个远程规则集、22 个节点、两条 Linux `bypass` 规则，以及自适应和强制 IPv4 两份服务器配置。
+
 保留宿主机 systemd 和 `User=sing-box`。先从仓库根目录运行 `sudo ./server/install.sh` 更新脚本，尤其是识别合并 AI 标签的更新和切换脚本。确认新版 dist 已发布、Sub-Store 的模板和脚本同版。安排维护窗口并保留独立的服务器控制台连接。
 
 在 root Bash 中执行。先核对 `ExecStart` 指向下方 `bin`，如路径不同请按实际路径设置。备份目录含订阅密钥，应仅允许 root 访问。
@@ -231,13 +233,13 @@ Sub-Store 以独立容器跑在 `sub_store_net` 里（nginx 容器也在这个�
 | 项 | 值 |
 |---|---|
 | 容器名 | `sub-store` |
-| 镜像 | 固定本地 tag `xream/sub-store:20261021`（原来是 `latest`，避免镜像悄悄漂移；升级时显式 pull/tag 新版本） |
+| 镜像 | 固定本地 tag `xream/sub-store:20261229-1801b7047881`，Sub-Store v2.46.1 |
 | 数据 | 宿主 `/data/sub-store-data` → 容器 `/opt/app/data`（`sbc-backup.sh` 备份的就是它） |
 | 网络 | `sub_store_net`（bridge） |
 | 日志 | `--log-driver json-file --log-opt max-size=10m --log-opt max-file=3`（单容器最多约 30 MB） |
 | 重启策略 | `unless-stopped` |
 
-**2026-12-20 已按此重建容器并启用日志限额**，此前无上限累积的约 1.5G 旧日志已清理。
+2026-12-29 升级时核对了 Docker Hub 的 Linux amd64 清单摘要 `sha256:1801b704788131a94417c8e61819272eeb496a28d7c381c9555a955138067f9f`。原容器已停止并保留为 `sub-store-pre115`，旧镜像为 `xream/sub-store:20261021`。两个容器共享宿主机数据目录，不能同时启动。新版沿用原有环境变量、网络和日志限额。
 
 升级前确认备份可用。下面用 root Bash 保存旧容器和数据快照，按日期和镜像 ID 生成可追踪的本地 tag。核对环境变量与端口、挂载、网络，保留自定义参数。环境文件含敏感值，不要提交或写入日志。
 
