@@ -375,7 +375,13 @@ async function main() {
   res = await fetchViaProxy('http://adaptive-v6only-probe-7391.com:8080/');
   assert.notEqual(res.status, 200, '纯 v4 经 resolve 解析出的 IPv6 也必须被拒绝');
   assert.ok(res.elapsed < 1500, `解析后拒绝也不应发 v6 出站，实际 ${pct(res.elapsed)}`);
-  assert.match(client.log(), /ip_cidr=::\/0 .*=> reject/, '应命中 resolve 后的 ip_cidr reject 规则');
+  // resolve 复用 DNS 规则，纯 IPv4 时先拦截 AAAA，只有 A 查询进入竞速。
+  const lookups = readUpstream().filter(e => e.name === 'adaptive-v6only-probe-7391.com');
+  for (const kind of ['dns-v4', 'dns-tcp']) {
+    assert.ok(lookups.some(e => e.kind === kind && e.qtype === 1), `未命中域名应查询 ${kind}`);
+  }
+  assert.match(client.log(), /lookup adaptive-v6only-probe-7391\.com: empty result/);
+  assert.ok(!readUpstream().some(e => e.kind === 'http' && e.local === '2001:db8:1::1'));
   console.log('✔ 纯 IPv4：AAAA 空答（无探针）、A/FakeIP v4、节点 local-dns 解析、直连代理正常、IPv6 出站被拒');
 
   // 2) 正常双栈
