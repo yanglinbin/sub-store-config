@@ -1,0 +1,722 @@
+{
+  "log": {
+    "level": "info",
+    "timestamp": true
+  },
+  "http_clients": [
+    {
+      "tag": "direct-download"
+    }
+  ],
+  "dns": {
+    "servers": [
+      {
+        "type": "udp",
+        "tag": "easytier-dns",
+        "server": "100.100.100.101"
+      },
+      {
+        "type": "https",
+        "tag": "local-dns",
+        "server": "223.5.5.5",
+        "path": "/dns-query"
+      },
+      {
+        "type": "https",
+        "tag": "local-dns-2",
+        "server": "doh.pub",
+        "path": "/dns-query",
+        "domain_resolver": "local-dns-udp"
+      },
+      {
+        "type": "udp",
+        "tag": "local-dns-udp",
+        "server": "223.6.6.6"
+      },
+      {
+        "type": "https",
+        "tag": "v6-probe",
+        "server": "dns.alidns.com",
+        "path": "/dns-query",
+        "tls": {
+          "enabled": true,
+          "server_name": "dns.alidns.com"
+        },
+        "domain_resolver": {
+          "server": "local-dns",
+          "strategy": "ipv6_only"
+        }
+      },
+      {
+        "type": "https",
+        "tag": "remote-dns",
+        "server": "1.1.1.1",
+        "path": "/dns-query",
+        "detour": "proxies"
+      },
+      {
+        "type": "tls",
+        "tag": "remote-dns-2",
+        "server": "8.8.8.8",
+        "detour": "proxies"
+      },
+      {
+        "type": "fakeip",
+        "tag": "fakeip",
+        "inet4_range": "198.18.0.0/15",
+        "inet6_range": "fc00::/18"
+      }
+    ],
+    "rules": [
+      {
+        "domain_suffix": [
+          "et.net"
+        ],
+        "action": "route",
+        "server": "easytier-dns"
+      },
+      {
+        "domain_suffix": [
+          ".lan",
+          ".local",
+          ".direct",
+          ".localhost"
+        ],
+        "action": "route",
+        "server": "local-dns"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": [
+              "AAAA"
+            ]
+          },
+          {
+            "default_interface_address": [
+              "2000::/3"
+            ],
+            "invert": true
+          }
+        ],
+        "action": "predefined",
+        "rcode": "NOERROR"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": [
+              "AAAA"
+            ]
+          },
+          {
+            "default_interface_address": [
+              "2000::/3"
+            ]
+          }
+        ],
+        "action": "evaluate",
+        "server": "v6-probe",
+        "tag": "v6-answer",
+        "timeout": "1s",
+        "disable_cache": true
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": [
+              "AAAA"
+            ]
+          },
+          {
+            "match_response": "v6-answer",
+            "query_type": [
+              "AAAA"
+            ],
+            "invert": true
+          }
+        ],
+        "action": "predefined",
+        "rcode": "NOERROR"
+      },
+      {
+        "domain_suffix": [
+          "time.windows.com",
+          "time.apple.com",
+          "time.nist.gov",
+          "pool.ntp.org",
+          "ntp.aliyun.com",
+          "ntp.tencent.com"
+        ],
+        "action": "route",
+        "server": "local-dns"
+      },
+      {
+        "rule_set": [
+          "overrides--subscription"
+        ],
+        "query_type": [
+          "A"
+        ],
+        "action": "route",
+        "server": "fakeip"
+      },
+      {
+        "rule_set": [
+          "overrides--subscription"
+        ],
+        "query_type": [
+          "AAAA",
+          "HTTPS",
+          "SVCB"
+        ],
+        "action": "predefined",
+        "rcode": "NOERROR"
+      },
+      {
+        "rule_set": [
+          "ai-openai--ai-claude--ai-gemini--ai-copilot"
+        ],
+        "query_type": [
+          "A"
+        ],
+        "action": "route",
+        "server": "fakeip"
+      },
+      {
+        "rule_set": [
+          "ai-openai--ai-claude--ai-gemini--ai-copilot"
+        ],
+        "query_type": [
+          "AAAA",
+          "HTTPS",
+          "SVCB"
+        ],
+        "action": "predefined",
+        "rcode": "NOERROR"
+      },
+      {
+        "rule_set": [
+          "ai-cn--selfhost--private"
+        ],
+        "action": "evaluate",
+        "server": "local-dns",
+        "timeout": "1s"
+      },
+      {
+        "rule_set": [
+          "ai-cn--selfhost--private"
+        ],
+        "match_response": true,
+        "action": "respond"
+      },
+      {
+        "rule_set": [
+          "ai-cn--selfhost--private"
+        ],
+        "action": "route",
+        "server": "local-dns-2"
+      },
+      {
+        "rule_set": [
+          "f1tv"
+        ],
+        "query_type": [
+          "A"
+        ],
+        "action": "route",
+        "server": "fakeip"
+      },
+      {
+        "rule_set": [
+          "f1tv"
+        ],
+        "query_type": [
+          "AAAA",
+          "HTTPS",
+          "SVCB"
+        ],
+        "action": "predefined",
+        "rcode": "NOERROR"
+      },
+      {
+        "rule_set": [
+          "microsoft--apple--icloud--steam-domain"
+        ],
+        "action": "evaluate",
+        "server": "local-dns",
+        "timeout": "1s"
+      },
+      {
+        "rule_set": [
+          "microsoft--apple--icloud--steam-domain"
+        ],
+        "match_response": true,
+        "action": "respond"
+      },
+      {
+        "rule_set": [
+          "microsoft--apple--icloud--steam-domain"
+        ],
+        "action": "route",
+        "server": "local-dns-2"
+      },
+      {
+        "rule_set": [
+          "google--gfw"
+        ],
+        "query_type": [
+          "A"
+        ],
+        "action": "route",
+        "server": "fakeip"
+      },
+      {
+        "rule_set": [
+          "google--gfw"
+        ],
+        "query_type": [
+          "AAAA",
+          "HTTPS",
+          "SVCB"
+        ],
+        "action": "predefined",
+        "rcode": "NOERROR"
+      },
+      {
+        "rule_set": [
+          "direct-pinned"
+        ],
+        "action": "evaluate",
+        "server": "local-dns",
+        "timeout": "1s"
+      },
+      {
+        "rule_set": [
+          "direct-pinned"
+        ],
+        "match_response": true,
+        "action": "respond"
+      },
+      {
+        "rule_set": [
+          "direct-pinned"
+        ],
+        "action": "route",
+        "server": "local-dns-2"
+      },
+      {
+        "rule_set": [
+          "proxy"
+        ],
+        "query_type": [
+          "A"
+        ],
+        "action": "route",
+        "server": "fakeip"
+      },
+      {
+        "rule_set": [
+          "proxy"
+        ],
+        "query_type": [
+          "AAAA",
+          "HTTPS",
+          "SVCB"
+        ],
+        "action": "predefined",
+        "rcode": "NOERROR"
+      },
+      {
+        "rule_set": [
+          "direct"
+        ],
+        "action": "evaluate",
+        "server": "local-dns",
+        "timeout": "1s"
+      },
+      {
+        "rule_set": [
+          "direct"
+        ],
+        "match_response": true,
+        "action": "respond"
+      },
+      {
+        "rule_set": [
+          "direct"
+        ],
+        "action": "route",
+        "server": "local-dns-2"
+      },
+      {
+        "query_type": [
+          "AAAA",
+          "HTTPS",
+          "SVCB"
+        ],
+        "action": "predefined",
+        "rcode": "NOERROR"
+      },
+      {
+        "query_type": [
+          "A",
+          "AAAA"
+        ],
+        "invert": true,
+        "action": "route",
+        "server": "local-dns"
+      },
+      {
+        "action": "evaluate",
+        "server": "local-dns",
+        "timeout": "2s"
+      },
+      {
+        "action": "evaluate",
+        "server": "remote-dns",
+        "tag": "remote-answer"
+      },
+      {
+        "action": "evaluate",
+        "server": "remote-dns-2",
+        "tag": "remote-answer-2"
+      },
+      {
+        "match_response": true,
+        "race": true,
+        "rule_set": [
+          "steam-ip--selfhost-ip",
+          "lancidr",
+          "cncidr"
+        ],
+        "action": "respond"
+      },
+      {
+        "match_response": "remote-answer",
+        "action": "respond"
+      },
+      {
+        "match_response": "remote-answer-2",
+        "action": "respond"
+      }
+    ],
+    "final": "local-dns",
+    "strategy": "prefer_ipv4",
+    "timeout": "5s",
+    "optimistic": true,
+    "cache_capacity": 8192
+  },
+  "inbounds": [
+    {
+      "type": "tun",
+      "tag": "tun-in",
+      "address": [
+        "10.66.0.1/30",
+        "fdfe:dcba:9876::1/126"
+      ],
+      "auto_route": true,
+      "route_exclude_address": [
+        "10.126.126.0/24",
+        "100.100.100.101/32"
+      ],
+      "strict_route": true,
+      "mtu": 1400
+    },
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "127.0.0.1",
+      "listen_port": 7890
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "selector",
+      "tag": "proxies",
+      "outbounds": [
+        "DIRECT"
+      ],
+      "default": "DIRECT",
+      "interrupt_exist_connections": true
+    },
+    {
+      "type": "selector",
+      "tag": "f1tv",
+      "outbounds": [
+        "DIRECT"
+      ],
+      "interrupt_exist_connections": true
+    },
+    {
+      "type": "selector",
+      "tag": "ai",
+      "outbounds": [
+        "DIRECT"
+      ],
+      "interrupt_exist_connections": true
+    },
+    {
+      "type": "selector",
+      "tag": "direct",
+      "outbounds": [
+        "DIRECT"
+      ],
+      "interrupt_exist_connections": true
+    },
+    {
+      "type": "selector",
+      "tag": "final",
+      "outbounds": [
+        "DIRECT",
+        "proxies"
+      ],
+      "default": "DIRECT",
+      "interrupt_exist_connections": true
+    },
+    {
+      "type": "direct",
+      "tag": "DIRECT"
+    }
+  ],
+  "route": {
+    "auto_detect_interface": true,
+    "default_http_client": "direct-download",
+    "default_domain_resolver": "local-dns",
+    "final": "final",
+    "rule_set": [
+      {
+        "type": "remote",
+        "tag": "overrides--subscription",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/overrides--subscription.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "ai-openai--ai-claude--ai-gemini--ai-copilot",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/ai-openai--ai-claude--ai-gemini--ai-copilot.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "ai-cn--selfhost--private",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/ai-cn--selfhost--private.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "f1tv",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/f1tv.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "microsoft--apple--icloud--steam-domain",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/microsoft--apple--icloud--steam-domain.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "proxy-apps",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/proxy-apps.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "google--gfw",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/google--gfw.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "direct-pinned",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/direct-pinned.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "proxy",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/proxy.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "direct",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/direct.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "steam-ip--selfhost-ip",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/steam-ip--selfhost-ip.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "lancidr",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/lancidr.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "cncidr",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/cncidr.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "telegramcidr",
+        "format": "binary",
+        "url": "https://sub-store.yilabao.top/sbc/singbox/rules/telegramcidr.srs"
+      }
+    ],
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "action": "hijack-dns",
+        "protocol": "dns"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "ip_version": 6
+          },
+          {
+            "default_interface_address": [
+              "2000::/3"
+            ],
+            "invert": true
+          }
+        ],
+        "action": "reject"
+      },
+      {
+        "domain_suffix": [
+          "time.windows.com",
+          "time.apple.com",
+          "time.nist.gov",
+          "pool.ntp.org",
+          "ntp.aliyun.com",
+          "ntp.tencent.com"
+        ],
+        "network": "udp",
+        "port": 123,
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": "overrides--subscription",
+        "action": "route",
+        "outbound": "proxies"
+      },
+      {
+        "rule_set": "ai-openai--ai-claude--ai-gemini--ai-copilot",
+        "action": "route",
+        "outbound": "ai"
+      },
+      {
+        "rule_set": "ai-cn--selfhost--private",
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": "f1tv",
+        "action": "route",
+        "outbound": "f1tv"
+      },
+      {
+        "rule_set": "microsoft--apple--icloud--steam-domain",
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": "proxy-apps",
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": "google--gfw",
+        "action": "route",
+        "outbound": "proxies"
+      },
+      {
+        "rule_set": "direct-pinned",
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": "proxy",
+        "action": "route",
+        "outbound": "proxies"
+      },
+      {
+        "rule_set": "direct",
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "action": "resolve"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "ip_cidr": [
+              "::/0"
+            ]
+          },
+          {
+            "default_interface_address": [
+              "2000::/3"
+            ],
+            "invert": true
+          }
+        ],
+        "action": "reject"
+      },
+      {
+        "rule_set": "steam-ip--selfhost-ip",
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": "lancidr",
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": "cncidr",
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": "telegramcidr",
+        "action": "route",
+        "outbound": "proxies"
+      }
+    ]
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": true,
+      "store_fakeip": true,
+      "store_dns": true,
+      "buffer_size": "1MB",
+      "flush_interval": "10s"
+    },
+    "clash_api": {
+      "external_controller": "127.0.0.1:9090"
+    }
+  }
+}

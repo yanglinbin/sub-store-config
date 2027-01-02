@@ -1,0 +1,52 @@
+{
+  "builtAt": "2027-01-02T11:03:16.404Z",
+  "baseUrl": "https://sub-store.yilabao.top/sbc",
+  "counts": {
+    "modules": 25,
+    "remoteModules": 0,
+    "derivedModules": 1,
+    "builtModules": 24,
+    "builtEntries": 141051,
+    "pinnedEntries": 109,
+    "files": 14
+  },
+  "inputs": {
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/private.txt": "cf90beec68da49318d2c94b5ccf1cc68b12dad979cc0bbec3ba5afb0b16ebd3a",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/apple.txt": "37ef6f3a097787c0d4aa4f357be2fa360e13fc35b2b8f5dd5607a73160739f0f",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/icloud.txt": "558acd61c09cd088e5e3808041d324f7e09bdb63feebd823b6819fd004d4066b",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/google.txt": "797233099a0730b9e43b6f784bbb8d5f8f271a3049f54d35b72be4d83b1dd070",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/gfw.txt": "47169d3daf62da1f4523d0ae1ad24245849915a461d9780c090ac83eadc9223e",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt": "c67a98ccde1f07c18000d43eb245a431a94bb2fd18efb21a36b87a56ea57144d",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt": "c00f5d4b158a22d90ffc0356fc86c2a6aea1c7ebde454232f9d1494a46809c83",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/lancidr.txt": "632b1022de09ee4829bdb3271a3d843c913b844e90596376669124d0cdbad55a",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/cncidr.txt": "311bd2c59985c41f23e7e25ca09b83add9864a81827fe1840cbfb3914ad16a84",
+    "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/telegramcidr.txt": "4672b9e1e3eb181c453c4d391b54acebd34a2818ec64befc76c0d7e7283693c0"
+  },
+  "moduleEntries": {
+    "overrides": 4,
+    "subscription": 2,
+    "ai-openai": 5,
+    "ai-claude": 14,
+    "ai-gemini": 5,
+    "ai-copilot": 4,
+    "ai-cn": 8,
+    "selfhost": 1,
+    "private": 132,
+    "f1tv": 3,
+    "microsoft": 85,
+    "apple": 128,
+    "icloud": 52,
+    "steam-domain": 4,
+    "proxy-apps": 68,
+    "google": 112,
+    "gfw": 4508,
+    "proxy": 22376,
+    "direct": 107957,
+    "steam-ip": 17,
+    "selfhost-ip": 1,
+    "lancidr": 37,
+    "cncidr": 5407,
+    "telegramcidr": 12,
+    "direct-pinned": 109
+  }
+}
